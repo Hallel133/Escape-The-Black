@@ -1,0 +1,512 @@
+"""The caveman: a hunched, primal cannibal with a horned skull mask, fur pelts,
+dreadlocks and a bone club. Rigged and animated in code.
+
+Faces -Y in Blender (+Z in Godot). Animations: idle, walk, run, search,
+stunned (all looping) and attack.
+"""
+import math
+
+import bpy
+from mathutils import Euler, Matrix, Quaternion, Vector
+
+from common import (box_uv, color_mat, cube, cylinder, join, lib_mat, mesh_object, set_mat, skin_object, torus, tube, uv_sphere)
+
+# Joint positions (Blender space, metres).
+J = {
+    "pelvis": (0, 0.0, 1.0),
+    "spine": (0, -0.03, 1.22),
+    "chest": (0, -0.13, 1.44),
+    "neck": (0, -0.26, 1.58),
+    "head": (0, -0.33, 1.66),
+    "head_top": (0, -0.37, 1.9),
+}
+for s, x in (("L", 1), ("R", -1)):
+    J["hip." + s] = (0.13 * x, 0.0, 0.97)
+    J["knee." + s] = (0.16 * x, -0.1, 0.55)
+    J["ankle." + s] = (0.17 * x, 0.03, 0.1)
+    J["toe." + s] = (0.17 * x, -0.17, 0.03)
+    J["shoulder." + s] = (0.27 * x, -0.16, 1.49)
+    J["elbow." + s] = (0.39 * x, -0.2, 1.14)
+    J["wrist." + s] = (0.44 * x, -0.3, 0.84)
+    J["hand." + s] = (0.46 * x, -0.37, 0.69)
+
+# bone name: (head joint, tail joint, parent)
+BONES = {
+    "hips": ("pelvis", "spine", None),
+    "spine": ("spine", "chest", "hips"),
+    "chest": ("chest", "neck", "spine"),
+    "neck": ("neck", "head", "chest"),
+    "head": ("head", "head_top", "neck"),
+}
+for s in ("L", "R"):
+    BONES["upperarm." + s] = ("shoulder." + s, "elbow." + s, "chest")
+    BONES["forearm." + s] = ("elbow." + s, "wrist." + s, "upperarm." + s)
+    BONES["hand." + s] = ("wrist." + s, "hand." + s, "forearm." + s)
+    BONES["thigh." + s] = ("hip." + s, "knee." + s, "hips")
+    BONES["shin." + s] = ("knee." + s, "ankle." + s, "thigh." + s)
+    BONES["foot." + s] = ("ankle." + s, "toe." + s, "shin." + s)
+
+
+def V(name):
+    return Vector(J[name])
+
+
+# --- mesh -------------------------------------------------------------------
+
+def body_mesh(coll):
+    names = ["pelvis", "spine", "chest", "neck", "head",
+             "hip.L", "knee.L", "ankle.L", "toe.L", "hip.R", "knee.R", "ankle.R", "toe.R",
+             "shoulder.L", "elbow.L", "wrist.L", "hand.L", "shoulder.R", "elbow.R", "wrist.R", "hand.R"]
+    idx = {n: i for i, n in enumerate(names)}
+    radii = {
+        "pelvis": (0.21, 0.16), "spine": (0.23, 0.17), "chest": (0.31, 0.23), "neck": (0.115, 0.11), "head": (0.1, 0.1),
+        "hip.L": 0.15, "knee.L": 0.09, "ankle.L": 0.065, "toe.L": (0.065, 0.04),
+        "shoulder.L": 0.125, "elbow.L": 0.085, "wrist.L": 0.06, "hand.L": (0.08, 0.045),
+    }
+    for k in list(radii):
+        if k.endswith(".L"):
+            radii[k[:-2] + ".R"] = radii[k]
+    edges = [("pelvis", "spine"), ("spine", "chest"), ("chest", "neck"), ("neck", "head")]
+    for s in ("L", "R"):
+        edges += [("pelvis", "hip." + s), ("hip." + s, "knee." + s), ("knee." + s, "ankle." + s), ("ankle." + s, "toe." + s),
+                  ("chest", "shoulder." + s), ("shoulder." + s, "elbow." + s), ("elbow." + s, "wrist." + s), ("wrist." + s, "hand." + s)]
+    body = skin_object("caveman_body", [J[n] for n in names], [(idx[a], idx[b]) for a, b in edges],
+                       [radii[n] for n in names], subdiv=2, coll=coll)
+    # Lean, ropey look: pull the belly in a bit and push the shoulders up.
+    for v in body.data.vertices:
+        if 1.05 < v.co.z < 1.3 and abs(v.co.x) < 0.2:
+            v.co.y += 0.025
+        if 1.42 < v.co.z < 1.6 and abs(v.co.x) > 0.12:
+            v.co.z += 0.03
+    body.data.update()
+    box_uv(body, 0.5)
+    return set_mat(body, lib_mat("lib_skin", "skin"))
+
+
+def head_parts(coll):
+    skin = lib_mat("lib_skin", "skin")
+    bone = lib_mat("lib_bone", "bone")
+    hair = lib_mat("lib_hair", "hair")
+    hc = V("head") + Vector((0, -0.04, 0.09))
+    skull = uv_sphere("cm_skull", 1.0, 20, 14, coll)
+    for v in skull.data.vertices:
+        v.co = Vector((v.co.x * 0.12, v.co.y * 0.14, v.co.z * 0.15))
+        if v.co.y < -0.05 and v.co.z < 0.0:
+            v.co.y -= 0.03  # jaw juts forward
+    skull.data.update()
+    skull.location = hc
+    box_uv(skull, 0.4)
+    set_mat(skull, skin)
+    parts = [skull]
+
+    # Horned animal-skull mask over the face, with sunken eye sockets.
+    mask = uv_sphere("cm_mask", 1.0, 28, 18, coll)
+    eyes = [Vector((0.047 * sx, -0.168, 0.035)) for sx in (-1, 1)]
+    for v in mask.data.vertices:
+        x, y, z = v.co
+        X, Y, Z = x * 0.125, y * 0.12, z * 0.165
+        if z < 0:
+            X *= 1.0 + z * 0.35          # narrower jaw
+        if y < 0:
+            Y += y * 0.07 * (1.0 - z)    # long snout, longest at the bottom
+        Y = min(Y, 0.035)                # flat back: it is a mask
+        p = Vector((X, Y, Z))
+        for e in eyes:
+            d = (p - e).length
+            if d < 0.055:
+                p += (Vector((0, 0.02, 0)) - p).normalized() * (0.055 - d) * 0.9
+        if abs(X) < 0.02 and Z > 0.05 and y < 0:
+            p.y -= 0.008                 # brow ridge
+        v.co = p
+    mask.data.update()
+    mask.location = hc + Vector((0, -0.06, 0.0))
+    box_uv(mask, 0.3)
+    parts.append(set_mat(mask, bone))
+    eye_glow = color_mat("cm_eyes", (1.0, 0.03, 0.0), 0.3, emission=1.6)
+    socket = color_mat("socket_dark", (0.015, 0.01, 0.008), 1.0)
+    for sx, e in zip((-1, 1), eyes):
+        sk = uv_sphere("cm_socket", 0.027, 12, 8, coll)
+        sk.location = hc + Vector((0, -0.06, 0)) + e + Vector((0, 0.05, 0))
+        parts.append(set_mat(sk, socket))
+        eye = uv_sphere("cm_eye", 0.012, 10, 6, coll)
+        eye.location = hc + Vector((0, -0.06, 0)) + e + Vector((0, 0.025, 0))
+        parts.append(set_mat(eye, eye_glow))
+    for sx in (-1, 1):
+        n = uv_sphere("cm_nostril", 0.008, 8, 6, coll)
+        n.scale = (0.7, 1.0, 1.5)
+        n.location = hc + Vector((0.009 * sx, -0.262, -0.07))
+        parts.append(set_mat(n, socket))
+    for sx in (-1, 1):
+        # Thick curved horns sweeping back and up.
+        pts = []
+        for i in range(10):
+            t = i / 9
+            pts.append(tuple(hc + Vector((sx * (0.1 + 0.2 * t), 0.03 + 0.16 * t, 0.1 + 0.22 * math.sin(t * 2.4)))))
+        horn = tube("cm_horn", pts, [0.045 * (1 - t * 0.9) for t in [i / 9 for i in range(10)]], 10, coll, 3.0)
+        parts.append(set_mat(horn, bone))
+    # Teeth along the mask's jaw.
+    for i in range(8):
+        x = -0.042 + i * 0.012
+        tooth = cylinder("cm_tooth", 0.006, 0.04, 6, coll, hc + Vector((x, -0.255 + abs(x) * 0.8, -0.13)), r2=0.0)
+        tooth.rotation_euler = Euler((math.pi, 0, 0))
+        parts.append(set_mat(tooth, bone))
+    # Dreadlocks.
+    for i in range(16):
+        a = math.pi * (0.15 + 0.7 * i / 15)
+        root = hc + Vector((math.cos(a) * 0.12, 0.06 + math.sin(a) * 0.05, 0.08 - abs(math.cos(a)) * 0.05))
+        length = 0.35 + 0.15 * math.sin(i * 1.7)
+        pts = [tuple(root), tuple(root + Vector((math.cos(a) * 0.04, 0.06, -length * 0.5))), tuple(root + Vector((math.cos(a) * 0.07, 0.09, -length)))]
+        lock = tube("cm_dread", pts, [0.018, 0.016, 0.01], 6, coll, 2.0)
+        parts.append(set_mat(lock, hair))
+    return parts
+
+
+def clothing(coll):
+    fur = lib_mat("lib_fur", "fur")
+    bone = lib_mat("lib_bone", "bone")
+    parts = []
+    # Ragged loincloth: a skirt ring with a jagged hem.
+    rings, segs = 4, 20
+    verts, faces = [], []
+    for r in range(rings):
+        z = 1.08 - r * 0.12
+        rad = 0.215 + r * 0.035
+        for s in range(segs):
+            a = 2 * math.pi * s / segs
+            jag = (0.06 * math.sin(s * 2.7) + 0.04 * math.sin(s * 5.3)) if r == rings - 1 else 0.0
+            verts.append((math.cos(a) * rad, math.sin(a) * rad * 0.8, z + jag))
+    for r in range(rings - 1):
+        for s in range(segs):
+            a = r * segs + s
+            b = r * segs + (s + 1) % segs
+            faces.append((a, a + segs, b + segs, b))
+    skirt = mesh_object("cm_loincloth", verts, faces, coll, smooth=True)
+    box_uv(skirt, 0.5)
+    parts.append(set_mat(skirt, fur))
+    # Heavy fur mantle around the shoulders, and a pelt down the back.
+    verts, faces = [], []
+    segs, rings = 24, 5
+    for r in range(rings):
+        t = r / (rings - 1)
+        for k in range(segs):
+            a = 2 * math.pi * k / segs
+            rx, ry = 0.2 + 0.17 * t, 0.17 + 0.13 * t
+            jag = 0.05 * math.sin(k * 3.1) if r == rings - 1 else 0.0
+            verts.append((math.cos(a) * rx, math.sin(a) * ry - 0.15, 1.6 - 0.2 * t + jag + (0.03 if math.sin(a) > 0 else 0.0) * t))
+    for r in range(rings - 1):
+        for k in range(segs):
+            a = r * segs + k
+            b = r * segs + (k + 1) % segs
+            faces.append((a, a + segs, b + segs, b))
+    mantle = mesh_object("cm_mantle", verts, faces, coll, smooth=True)
+    box_uv(mantle, 0.4)
+    parts.append(set_mat(mantle, fur))
+    back = uv_sphere("cm_back_pelt", 1.0, 16, 10, coll)
+    for v in back.data.vertices:
+        v.co = Vector((v.co.x * 0.26, v.co.y * 0.08, v.co.z * 0.26))
+    back.data.update()
+    back.location = (0, 0.12, 1.3)
+    back.rotation_euler = Euler((-0.35, 0, 0))
+    box_uv(back, 0.4)
+    parts.append(set_mat(back, fur))
+    # Fur wraps on forearms and shins.
+    for s in ("L", "R"):
+        for a, b, r in (("elbow." + s, "wrist." + s, 0.07), ("knee." + s, "ankle." + s, 0.08)):
+            p0, p1 = V(a), V(b)
+            wrap = tube("cm_wrap", [tuple(p0.lerp(p1, 0.45)), tuple(p0.lerp(p1, 0.85))], [r, r * 0.85], 10, coll, 2.0)
+            parts.append(set_mat(wrap, fur))
+    # Necklace of teeth.
+    neck = torus("cm_necklace", 0.15, 0.008, 20, 5, coll)
+    neck.location = V("neck") + Vector((0, 0.0, -0.06))
+    neck.rotation_euler = Euler((0.35, 0, 0))
+    parts.append(set_mat(neck, color_mat("cord", (0.2, 0.14, 0.08), 0.9)))
+    for i in range(9):
+        a = math.pi * (1.15 + 0.7 * i / 8)
+        t = cylinder("cm_fang", 0.012, 0.06, 6, coll, V("neck") + Vector((math.cos(a) * 0.15, math.sin(a) * 0.13 + 0.02, -0.11 + math.sin(a) * 0.04)), r2=0.0)
+        t.rotation_euler = Euler((math.pi, 0, 0))
+        parts.append(set_mat(t, bone))
+    return parts
+
+
+def claws(coll):
+    """Long dark nails on hands and feet."""
+    mat = color_mat("claw", (0.12, 0.1, 0.08), 0.5)
+    out = []
+    for s in ("L", "R"):
+        for joint, bone, n, size in (("hand." + s, "hand." + s, 4, 0.06), ("toe." + s, "foot." + s, 3, 0.045)):
+            tip = V(joint)
+            back = V("wrist." + s) if bone.startswith("hand") else V("ankle." + s)
+            d = (tip - back).normalized()
+            side = d.cross(Vector((0, 0, 1)))
+            if side.length < 0.1:
+                side = Vector((1, 0, 0))
+            side.normalize()
+            for i in range(n):
+                base = tip + side * ((i - (n - 1) / 2) * 0.025) - d * 0.01
+                c = tube("cm_claw", [tuple(base), tuple(base + d * size + Vector((0, 0, -size * 0.4)))], [0.009, 0.001], 5, coll, 1.0, cap=False)
+                set_mat(c, mat)
+                out.append((c, bone))
+    return out
+
+
+def club(coll):
+    """Heavy bone club studded with rusty spikes, held in the right hand."""
+    bone = lib_mat("lib_bone", "bone")
+    grip = V("hand.R") + Vector((0, 0.0, 0.02))
+    d = Vector((-0.08, -0.6, -0.4)).normalized()
+    pts = [tuple(grip - d * 0.1 + Vector((0, 0, 0.0)))]
+    radii = [0.03]
+    for i in range(1, 7):
+        t = i / 6
+        pts.append(tuple(grip + d * (0.75 * t)))
+        radii.append(0.03 + 0.05 * t ** 1.5 - (0.02 if i == 6 else 0.0))
+    shaft = tube("cm_club", pts, radii, 12, coll, 3.0)
+    parts = [set_mat(shaft, bone)]
+    iron = color_mat("rusty_iron", (0.3, 0.18, 0.12), 0.8, 0.5)
+    side = d.cross(Vector((0, 0, 1))).normalized()
+    up = side.cross(d).normalized()
+    for i in range(10):
+        t = 0.55 + 0.4 * (i % 5) / 4
+        a = i * 2.4
+        out = side * math.cos(a) + up * math.sin(a)
+        base = grip + d * (0.75 * t) + out * (0.03 + 0.05 * t ** 1.5) * 0.8
+        spike = tube("cm_spike", [tuple(base), tuple(base + out * 0.07)], [0.012, 0.001], 5, coll, 1.0, cap=False)
+        parts.append(set_mat(spike, iron))
+    wrap = tube("cm_club_wrap", [tuple(grip - d * 0.08), tuple(grip + d * 0.1)], [0.036, 0.036], 10, coll)
+    parts.append(set_mat(wrap, lib_mat("lib_fur", "fur")))
+    return parts
+
+
+# --- rig --------------------------------------------------------------------
+
+def make_armature(coll):
+    data = bpy.data.armatures.new("caveman_rig")
+    arm = bpy.data.objects.new("caveman_rig", data)
+    coll.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name, (h, t, parent) in BONES.items():
+        eb = data.edit_bones.new(name)
+        eb.head = V(h)
+        eb.tail = V(t)
+        eb.roll = 0.0
+    for name, (h, t, parent) in BONES.items():
+        if parent:
+            eb = data.edit_bones[name]
+            eb.parent = data.edit_bones[parent]
+            eb.use_connect = False
+    bpy.ops.object.mode_set(mode="OBJECT")
+    arm.select_set(False)
+    return arm
+
+
+def _seg_dist(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-9)))
+    return (p - (a + ab * t)).length
+
+
+def auto_weights(obj, bones=None, power=4.0, keep=2):
+    """Distance-to-bone weights (smooth falloff between the nearest bones)."""
+    bones = bones or list(BONES)
+    segs = {b: (V(BONES[b][0]), V(BONES[b][1])) for b in bones}
+    groups = {b: obj.vertex_groups.get(b) or obj.vertex_groups.new(name=b) for b in bones}
+    for v in obj.data.vertices:
+        p = obj.matrix_basis @ v.co
+        d = sorted(((_seg_dist(p, *segs[b]), b) for b in bones))[:keep]
+        ws = [(1.0 / (dist ** power + 1e-6), b) for dist, b in d]
+        total = sum(w for w, _ in ws)
+        for w, b in ws:
+            groups[b].add([v.index], w / total, "REPLACE")
+
+
+def rigid_weights(obj, bone):
+    g = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
+    g.add([v.index for v in obj.data.vertices], 1.0, "REPLACE")
+
+
+# --- animation ----------------------------------------------------------------
+
+def _rest_quat(arm, bone):
+    return arm.data.bones[bone].matrix_local.to_quaternion()
+
+
+def apply_pose(arm, pose):
+    """pose: {bone: [(axis, degrees), ...], "hips_offset": Vector}.
+    Axes are in armature space at rest (X = sideways, Z = up)."""
+    for pb in arm.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = Quaternion()
+        pb.location = Vector()
+    for bone, rots in pose.items():
+        if bone == "hips_offset":
+            rest = arm.data.bones["hips"].matrix_local.to_3x3()
+            arm.pose.bones["hips"].location = rest.inverted() @ Vector(rots)
+            continue
+        q_world = Quaternion()
+        for axis, deg in rots:
+            q_world = Quaternion(Vector(axis), math.radians(deg)) @ q_world
+        r = _rest_quat(arm, bone)
+        arm.pose.bones[bone].rotation_quaternion = r.inverted() @ q_world @ r
+
+
+X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+
+
+def base_pose(lean=18.0):
+    """Hunched stance shared by most animations."""
+    return {
+        "spine": [(X, lean * 0.5)],
+        "chest": [(X, lean * 0.6)],
+        "neck": [(X, -lean * 0.8)],
+        "head": [(X, -lean * 0.3)],
+        "upperarm.L": [(Y, 8)], "upperarm.R": [(Y, -8)],
+        "forearm.L": [(X, -15)], "forearm.R": [(X, -15)],
+    }
+
+
+def add(pose, bone, axis, deg):
+    pose.setdefault(bone, []).append((axis, deg))
+
+
+def walk_pose(t, stride=28.0, lean=14.0, bob=0.04, arm_swing=18.0, club_up=False, knee=45.0):
+    p = base_pose(lean)
+    s = math.sin(2 * math.pi * t)
+    c = math.cos(2 * math.pi * t)
+    for side, sign in (("L", 1), ("R", -1)):
+        phase = s * sign
+        add(p, "thigh." + side, X, -stride * phase - 8)
+        # Knee bends while the leg swings forward.
+        swing = max(0.0, math.cos(2 * math.pi * t + (0 if sign > 0 else math.pi)))
+        add(p, "shin." + side, X, 10 + knee * swing)
+        add(p, "foot." + side, X, -8 * phase)
+        if club_up and side == "R":
+            add(p, "upperarm.R", X, -95)
+            add(p, "forearm.R", X, -55)
+        else:
+            add(p, "upperarm." + side, X, arm_swing * phase)
+    add(p, "hips", Z, 6 * s)
+    add(p, "chest", Z, -8 * s)
+    p["hips_offset"] = (0, 0, -0.05 + bob * abs(c))
+    return p
+
+
+def idle_pose(t):
+    p = base_pose(16)
+    breath = math.sin(2 * math.pi * t)
+    add(p, "chest", X, 3 * breath)
+    add(p, "head", Z, 10 * math.sin(2 * math.pi * t * 2) * (1 if math.sin(2 * math.pi * t * 3) > 0.6 else 0.2))
+    for side in ("L", "R"):
+        add(p, "thigh." + side, X, -12)
+        add(p, "shin." + side, X, 22)
+        add(p, "upperarm." + side, X, 4 * breath)
+    p["hips_offset"] = (0, 0, -0.07 + 0.01 * breath)
+    return p
+
+
+def search_pose(t):
+    p = base_pose(22)
+    add(p, "neck", Z, 35 * math.sin(2 * math.pi * t))
+    add(p, "head", Z, 25 * math.sin(2 * math.pi * t))
+    add(p, "head", X, -12 * max(0.0, math.sin(4 * math.pi * t)))  # sniffing upward
+    for side in ("L", "R"):
+        add(p, "thigh." + side, X, -18)
+        add(p, "shin." + side, X, 30)
+    add(p, "upperarm.R", X, -30)
+    add(p, "forearm.R", X, -40)
+    p["hips_offset"] = (0, 0, -0.1)
+    return p
+
+
+def stunned_pose(t):
+    p = {"spine": [(X, 30)], "chest": [(X, 20 + 5 * math.sin(2 * math.pi * t))], "neck": [(X, 10)], "head": [(X, 15)]}
+    for side, sx in (("L", 1), ("R", -1)):
+        add(p, "thigh." + side, X, -85)
+        add(p, "shin." + side, X, 120)
+        add(p, "foot." + side, X, 40)
+        add(p, "upperarm." + side, X, -110)
+        add(p, "upperarm." + side, Y, -25 * sx)
+        add(p, "forearm." + side, X, -100)
+    add(p, "chest", Z, 6 * math.sin(2 * math.pi * t))
+    p["hips_offset"] = (0, 0, -0.5)
+    return p
+
+
+def attack_pose(t):
+    p = base_pose(18)
+    # Wind up (0-0.45), smash (0.45-0.6), recover.
+    if t < 0.45:
+        k = t / 0.45
+        arm, fore, lean = -60 - 110 * k, -40 - 30 * k, -10 * k
+    elif t < 0.6:
+        k = (t - 0.45) / 0.15
+        arm, fore, lean = -170 + 190 * k, -70 + 60 * k, -10 + 45 * k
+    else:
+        k = (t - 0.6) / 0.4
+        arm, fore, lean = 20 - 80 * k, -10 - 30 * k, 35 - 35 * k
+    add(p, "upperarm.R", X, arm)
+    add(p, "forearm.R", X, fore)
+    add(p, "spine", X, lean)
+    add(p, "upperarm.L", X, -20)
+    for side in ("L", "R"):
+        add(p, "thigh." + side, X, -20 if side == "L" else 10)
+        add(p, "shin." + side, X, 25)
+    p["hips_offset"] = (0, 0, -0.08)
+    return p
+
+
+ANIMS = {
+    "idle-loop": (idle_pose, 48, 8),
+    "walk-loop": (lambda t: walk_pose(t), 24, 12),
+    "run-loop": (lambda t: walk_pose(t, stride=42, lean=30, bob=0.07, arm_swing=35, club_up=True, knee=75), 16, 8),
+    "search-loop": (search_pose, 72, 12),
+    "stunned-loop": (stunned_pose, 48, 8),
+    "attack": (attack_pose, 20, 10),
+}
+
+
+def bake_actions(arm):
+    arm.animation_data_create()
+    for name, (fn, frames, keys) in ANIMS.items():
+        act = bpy.data.actions.new(name)
+        act.use_fake_user = True
+        arm.animation_data.action = act
+        for k in range(keys + 1):
+            t = k / keys
+            frame = 1 + t * frames
+            apply_pose(arm, fn(t % 1.0 if name.endswith("loop") else t))
+            for pb in arm.pose.bones:
+                pb.keyframe_insert("rotation_quaternion", frame=frame)
+            arm.pose.bones["hips"].keyframe_insert("location", frame=frame)
+        track = arm.animation_data.nla_tracks.new()
+        track.name = name
+        strip = track.strips.new(name, 1, act)
+        strip.name = name
+        arm.animation_data.action = None
+    apply_pose(arm, {})
+
+
+def build(coll):
+    arm = make_armature(coll)
+    body = body_mesh(coll)
+    auto_weights(body)
+    head = head_parts(coll)
+    for p in head:
+        rigid_weights(p, "head")
+    cloth = clothing(coll)
+    for p in cloth:
+        auto_weights(p, ["hips", "thigh.L", "thigh.R", "spine", "chest", "neck", "upperarm.L", "upperarm.R", "forearm.L", "forearm.R", "shin.L", "shin.R"], keep=2)
+    weapon = club(coll)
+    for p in weapon:
+        rigid_weights(p, "hand.R")
+    nails = []
+    for c, bone in claws(coll):
+        rigid_weights(c, bone)
+        nails.append(c)
+    mesh = join([body] + head + cloth + weapon + nails, "caveman")
+    mesh.parent = arm
+    mod = mesh.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm
+    bake_actions(arm)
+    return [arm, mesh]

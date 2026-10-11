@@ -1,10 +1,10 @@
 extends Node3D
-## Game scene root: builds the island, player, Hermit and HUD, and runs the
+## Game scene root: builds the island, player, Caveman and HUD, and runs the
 ## day loop (caught -> lose a day -> wake up in the hut).
 
 var island: Island
 var player: Player
-var hermit: Hermit
+var caveman: Caveman
 var hud: Hud
 var touch: TouchControls
 var env: Environment
@@ -26,17 +26,17 @@ func _ready() -> void:
 	add_child(player)
 	player.respawn(island.player_spawn, island.player_spawn_yaw)
 
-	hermit = Hermit.new()
-	hermit.name = "Hermit"
-	add_child(hermit)
-	hermit.global_position = island.hermit_spawn
-	hermit.setup(player, island.waypoints)
-	hermit.caught_player.connect(_on_caught)
+	caveman = Caveman.new()
+	caveman.name = "Caveman"
+	add_child(caveman)
+	caveman.global_position = island.caveman_spawn
+	caveman.setup(player, island.waypoints)
+	caveman.caught_player.connect(_on_caught)
 	GameState.escaped.connect(_on_escaped)
 
 	hud = Hud.new()
 	add_child(hud)
-	hud.setup(player, hermit)
+	hud.setup(player, caveman)
 	hud.restart_requested.connect(_restart)
 	hud.menu_requested.connect(_to_menu)
 	if GameState.touch_mode:
@@ -61,13 +61,28 @@ func _exit_tree() -> void:
 
 func _build_environment() -> void:
 	env = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.015, 0.02, 0.035)
+	# Very dark night sky, slightly lighter at the horizon so treetops stand out.
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.005, 0.008, 0.02)
+	sky_mat.sky_horizon_color = Color(0.03, 0.04, 0.07)
+	sky_mat.ground_horizon_color = Color(0.02, 0.025, 0.04)
+	sky_mat.ground_bottom_color = Color(0.0, 0.0, 0.0)
+	sky_mat.sun_angle_max = 0.0
+	sky_mat.energy_multiplier = 1.0
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.fog_sky_affect = 0.5
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.32, 0.38, 0.55)
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.02, 0.025, 0.04)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.7
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 0.9
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -106,13 +121,13 @@ func _apply_darkness() -> void:
 func _intro() -> void:
 	_busy = true
 	player.input_locked = true
-	hermit.enabled = false
+	caveman.enabled = false
 	hud.show_card("DAY 1", "You wake up in a stranger's hut. Something outside is humming.\nFind a way off this island.")
 	await get_tree().create_timer(3.0).timeout
 	hud.hide_card()
 	await hud.fade(0.0, 1.2)
 	player.input_locked = false
-	hermit.enabled = true
+	caveman.enabled = true
 	_busy = false
 
 
@@ -121,11 +136,11 @@ func _on_caught() -> void:
 		return
 	_busy = true
 	player.input_locked = true
-	hermit.enabled = false
+	caveman.enabled = false
 	if touch:
 		touch.release_all()
 	# Make the player face him.
-	var to := hermit.global_position - player.global_position
+	var to := caveman.global_position - player.global_position
 	player.set_look(atan2(-to.x, -to.z), 0.15)
 	Sfx.play("caught")
 	for s: EscapeStation in get_tree().get_nodes_in_group("stations"):
@@ -145,7 +160,7 @@ func _on_caught() -> void:
 	var activity := GameState.last_activity_pos if GameState.last_activity_pos != Vector3.ZERO else where
 	island.add_learned_trap(activity)
 	player.respawn(island.player_spawn, island.player_spawn_yaw)
-	hermit.reset_to(island.far_waypoint(island.player_spawn))
+	caveman.reset_to(island.far_waypoint(island.player_spawn))
 	_apply_darkness()
 	var days_left := GameState.MAX_DAYS - GameState.day + 1
 	var text := "He dragged you back to the hut. The black grows deeper.\nHe has set new traps where you were busy."
@@ -156,7 +171,7 @@ func _on_caught() -> void:
 	hud.hide_card()
 	await hud.fade(0.0, 0.8)
 	player.input_locked = false
-	hermit.enabled = true
+	caveman.enabled = true
 	_busy = false
 
 
@@ -165,7 +180,7 @@ func _on_escaped(ending: String) -> void:
 		return
 	_busy = true
 	player.input_locked = true
-	hermit.enabled = false
+	caveman.enabled = false
 	Sfx.play("win")
 	await hud.fade(1.0, 1.5)
 	hud.show_end(true, ending)

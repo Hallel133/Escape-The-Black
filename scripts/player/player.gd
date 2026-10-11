@@ -70,6 +70,9 @@ func _ready() -> void:
 	flashlight.spot_angle = 30.0
 	flashlight.spot_attenuation = 0.8
 	flashlight.position = Vector3(0.2, -0.15, 0)
+	# Shadows from the flashlight sell the jungle, but cost too much on phones.
+	flashlight.shadow_enabled = not GameState.touch_mode
+	flashlight.shadow_bias = 0.05
 	camera.add_child(flashlight)
 
 	_ray = RayCast3D.new()
@@ -268,8 +271,8 @@ func _fire_flare() -> void:
 	Sfx.play_3d("flare", from, 2.0)
 	NoiseBus.emit_noise(from, 1.3, "player")
 	_spawn_flare_fx(from, end)
-	if hit and hit.collider is Hermit:
-		(hit.collider as Hermit).stun()
+	if hit and hit.collider is Caveman:
+		(hit.collider as Caveman).stun()
 	else:
 		GameState.say("Missed. The flare fizzles out.")
 

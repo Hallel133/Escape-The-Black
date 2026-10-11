@@ -7,7 +7,7 @@ var _light: MeshInstance3D
 
 
 func setup() -> RadioStation:
-	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.7, 0.4, 0.4)), Color(0.28, 0.3, 0.26), Vector3(0, 0.2, 0))
+	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.7, 0.4, 0.4)), Color(0.28, 0.3, 0.26), Vector3(0, 0.2, 0), Vector3.ZERO, 0.0, Assets.surface("rust_metal", Color(0.55, 0.65, 0.5), 0.6, 0.4, 2.5, false))
 	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.5, 0.18, 0.02)), Color(0.12, 0.12, 0.1), Vector3(0, 0.24, 0.21))
 	for i in 3:
 		LowPoly.mesh(self, LowPoly.cylinder(0.035, 0.035, 0.04, 6), Color(0.7, 0.7, 0.7), Vector3(-0.2 + i * 0.12, 0.08, 0.22), Vector3(PI / 2, 0, 0))

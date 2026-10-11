@@ -10,21 +10,23 @@ var _hull: Node3D
 func setup() -> BoatStation:
 	_hull = Node3D.new()
 	add_child(_hull)
-	var wood := Color(0.3, 0.36, 0.4)
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.5, 0.15, 3.6)), wood, Vector3(0, 0.1, 0))
+	var paint := Color(0.3, 0.36, 0.4)
+	var wood := Assets.surface("planks", Color(0.65, 0.75, 0.85), 0.85, 0.0, 0.8, false)
+	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.5, 0.15, 3.6)), paint, Vector3(0, 0.1, 0), Vector3.ZERO, 0.0, wood)
 	for x: float in [-0.72, 0.72]:
-		LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.1, 0.6, 3.6)), wood, Vector3(x, 0.4, 0))
-	LowPoly.mesh(_hull, LowPoly.prism(Vector3(1.5, 0.9, 0.6)), wood, Vector3(0, 0.4, -2.05), Vector3(-PI / 2, 0, 0))
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.5, 0.6, 0.1)), wood, Vector3(0, 0.4, 1.8))
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.4, 0.08, 0.3)), wood.darkened(0.2), Vector3(0, 0.45, 0.2))
+		LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.1, 0.6, 3.6)), paint, Vector3(x, 0.4, 0), Vector3.ZERO, 0.0, wood)
+	LowPoly.mesh(_hull, LowPoly.prism(Vector3(1.5, 0.9, 0.6)), paint, Vector3(0, 0.4, -2.05), Vector3(-PI / 2, 0, 0), 0.0, wood)
+	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.5, 0.6, 0.1)), paint, Vector3(0, 0.4, 1.8), Vector3.ZERO, 0.0, wood)
+	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.4, 0.08, 0.3)), paint, Vector3(0, 0.45, 0.2), Vector3.ZERO, 0.0, wood)
 	# Outboard motor.
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.35, 0.45, 0.4)), Color(0.15, 0.15, 0.16), Vector3(0, 0.75, 2.0))
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.1, 0.8, 0.1)), Color(0.2, 0.2, 0.2), Vector3(0, 0.2, 2.05))
+	var metal := Assets.surface("rust_metal", Color(0.5, 0.5, 0.55), 0.5, 0.5, 2.0, false)
+	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.35, 0.45, 0.4)), Color(0.15, 0.15, 0.16), Vector3(0, 0.75, 2.0), Vector3.ZERO, 0.0, metal)
+	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.1, 0.8, 0.1)), Color(0.2, 0.2, 0.2), Vector3(0, 0.2, 2.05), Vector3.ZERO, 0.0, metal)
 	_hole = LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.12, 0.35, 0.9)), Color(0.02, 0.02, 0.02), Vector3(-0.73, 0.38, -0.4))
 	_patch = Node3D.new()
 	_hull.add_child(_patch)
 	for i in 3:
-		LowPoly.mesh(_patch, LowPoly.box_mesh(Vector3(0.06, 0.12, 1.1)), Color(0.55, 0.38, 0.22), Vector3(-0.8, 0.26 + i * 0.13, -0.4))
+		LowPoly.mesh(_patch, LowPoly.box_mesh(Vector3(0.06, 0.12, 1.1)), Color(0.55, 0.38, 0.22), Vector3(-0.8, 0.26 + i * 0.13, -0.4), Vector3.ZERO, 0.0, Assets.surface("planks", Color.WHITE, 0.85, 0.0, 1.0, false))
 	LowPoly.add_box_collision(self, Vector3(2.0, 1.4, 4.4), Vector3(0, 0.5, 0))
 	_refresh()
 	return self

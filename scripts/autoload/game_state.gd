@@ -34,7 +34,7 @@ var difficulty: int = Difficulty.NORMAL
 var day := 1
 var run_seed := 0
 var progress := {}
-## Where the player last did something meaningful. The Hermit sets traps near it.
+## Where the player last did something meaningful. The Caveman sets traps near it.
 var last_activity_pos := Vector3.ZERO
 var touch_mode := false
 

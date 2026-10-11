@@ -9,10 +9,15 @@ var _beam: MeshInstance3D
 
 
 func setup() -> MonolithStation:
-	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(1.3, 4.2, 0.7)), Color(0.08, 0.08, 0.1), Vector3(0, 2.1, 0))
+	var model := Assets.instance("monolith")
+	if model:
+		add_child(model)
+	else:
+		LowPoly.mesh(self, LowPoly.box_mesh(Vector3(1.3, 4.2, 0.7)), Color(0.08, 0.08, 0.1), Vector3(0, 2.1, 0))
 	for i in 3:
 		var slot := LowPoly.item_model("crystal")
-		slot.position = Vector3(-0.38 + i * 0.38, 1.9, 0.36)
+		slot.position = Vector3(-0.38 + i * 0.38, 1.82, 0.36)
+		slot.scale = Vector3.ONE * 0.8
 		slot.visible = false
 		add_child(slot)
 		_slots.append(slot)

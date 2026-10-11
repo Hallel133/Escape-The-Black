@@ -2,7 +2,7 @@ extends Control
 ## Main menu: play, difficulty, how to play, quit.
 
 const HOW_TO_PLAY := """You wake up in a hut on an island where time stopped long ago.
-The Hermit lives here. He is hungry, and he hears everything.
+A caveman lives here. He eats anything that moves, breathes or lives - and he hears everything.
 
 Escape before day 5 ends. Choose one of three ways out:
   BOAT - patch the hull (planks + hammer), add fuel, start the engine.

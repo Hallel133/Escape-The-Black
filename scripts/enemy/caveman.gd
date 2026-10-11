@@ -1,7 +1,8 @@
-class_name Hermit
+class_name Caveman
 extends CharacterBody3D
-## The Hermit: a feral cannibal castaway who has lived alone on the island
-## for decades. He hunts by sound and sight.
+## The caveman: a primal cannibal who eats anything that moves, breathes or
+## lives. He hunts by sound and sight. Model and animations come from
+## assets/models/caveman.glb (built by tools/blender/caveman.py).
 ##
 ## PATROL -> wanders between the island's landmarks, humming.
 ## INVESTIGATE -> walks to a noise he heard.
@@ -38,12 +39,14 @@ var _hum_t := 4.0
 var _stuck_t := 0.0
 var _ignore_sight_t := 0.0
 var _saw_hide := false
-var _anim_t := 0.0
+var anim: AnimationPlayer
+var _current_anim := ""
+var _attacking := 0.0
 var _say_t := 0.0
 
 
 func _ready() -> void:
-	add_to_group("hermit")
+	add_to_group("caveman")
 	collision_layer = GameState.L_HERMIT
 	collision_mask = GameState.L_WORLD | GameState.L_DOOR
 	var cs := CollisionShape3D.new()
@@ -54,8 +57,17 @@ func _ready() -> void:
 	cs.position.y = 1.05
 	add_child(cs)
 
-	model = LowPoly.hermit_model()
+	model = Assets.instance("caveman")
 	add_child(model)
+	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	_play("idle")
+	# Faint red glow from the eyes, so you can spot him in the dark.
+	var eyes := OmniLight3D.new()
+	eyes.light_color = Color(1.0, 0.1, 0.05)
+	eyes.light_energy = 0.6
+	eyes.omni_range = 2.5
+	eyes.position = Vector3(0, 1.75, 0.45)
+	model.add_child(eyes)
 
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 0.8
@@ -157,7 +169,7 @@ func _pick_waypoint() -> void:
 
 
 func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
-	if not enabled or source == "hermit" or state == State.STUNNED or state == State.CHASE:
+	if not enabled or source == "caveman" or state == State.STUNNED or state == State.CHASE:
 		return
 	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3)
 	if global_position.distance_to(pos) > radius:
@@ -194,9 +206,7 @@ func _physics_process(delta: float) -> void:
 		State.INVESTIGATE:
 			if _arrived():
 				_wait += delta
-				model.rotation.y = sin(_wait * 2.0) * 0.9
 				if _wait > 4.0:
-					model.rotation.y = 0.0
 					_enter(State.PATROL)
 		State.CHASE:
 			_update_chase(delta)
@@ -254,6 +264,7 @@ func _update_chase(delta: float) -> void:
 
 func _catch() -> void:
 	velocity = Vector3.ZERO
+	play_attack()
 	_saw_hide = false
 	caught_player.emit()
 
@@ -324,23 +335,38 @@ func _move(delta: float) -> void:
 
 
 func _animate(delta: float) -> void:
-	var moving := Vector2(velocity.x, velocity.z).length()
-	_anim_t += delta * (2.0 + moving * 2.2)
-	var swing := sin(_anim_t) * clampf(moving / 4.0, 0.0, 1.0) * 0.7
-	var body := model.get_node("Body") as Node3D
-	model.get_node("LegL").rotation.x = swing
-	model.get_node("LegR").rotation.x = -swing
-	var arm_l := body.get_node("ArmL") as Node3D
-	var arm_r := body.get_node("ArmR") as Node3D
-	if state == State.STUNNED:
-		body.rotation.x = lerpf(body.rotation.x, 0.5, 4.0 * delta)
-		arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.0, 4.0 * delta)
+	if anim == null:
 		return
-	body.rotation.x = lerpf(body.rotation.x, 0.25 if state == State.CHASE else 0.1, 4.0 * delta)
-	arm_l.rotation.x = -swing
-	var raised := -2.3 + sin(_anim_t * 2.0) * 0.4
-	arm_r.rotation.x = lerpf(arm_r.rotation.x, raised if state == State.CHASE else swing, 6.0 * delta)
-	body.position.y = absf(sin(_anim_t)) * 0.04
+	_attacking -= delta
+	if _attacking > 0.0:
+		return
+	var moving := Vector2(velocity.x, velocity.z).length()
+	if state == State.STUNNED:
+		_play("stunned")
+	elif moving > 3.4:
+		_play("run", moving / 4.5)
+	elif moving > 0.3:
+		_play("walk", moving / 1.6)
+	elif state == State.INVESTIGATE or state == State.SEARCH:
+		_play("search")
+	else:
+		_play("idle")
+
+
+func _play(name: String, speed := 1.0) -> void:
+	if anim == null or not anim.has_animation(name):
+		return
+	anim.speed_scale = clampf(speed, 0.4, 2.5)
+	if _current_anim != name:
+		_current_anim = name
+		anim.play(name, 0.25)
+
+
+func play_attack() -> void:
+	_attacking = 1.2
+	_current_anim = "attack"
+	anim.speed_scale = 1.0
+	anim.play("attack", 0.1)
 
 
 func _closest_nav_point(p: Vector3) -> Vector3:

@@ -1,6 +1,6 @@
 class_name NoiseTrap
 extends Area3D
-## Hanging cans or dry twigs. Step into it and the Hermit hears you.
+## Hanging cans or dry twigs. Step into it and the Caveman hears you.
 
 var kind := "twigs"
 var armed := true

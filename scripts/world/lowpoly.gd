@@ -103,10 +103,10 @@ static func box_mesh(size: Vector3) -> Mesh:
 	return _meshes[key]
 
 
-static func mesh(parent: Node3D, m: Mesh, color: Color, pos := Vector3.ZERO, rot := Vector3.ZERO, emission := 0.0) -> MeshInstance3D:
+static func mesh(parent: Node3D, m: Mesh, color: Color, pos := Vector3.ZERO, rot := Vector3.ZERO, emission := 0.0, material: Material = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
-	mi.material_override = mat(color, emission)
+	mi.material_override = material if material else mat(color, emission)
 	mi.position = pos
 	mi.rotation = rot
 	parent.add_child(mi)
@@ -114,9 +114,9 @@ static func mesh(parent: Node3D, m: Mesh, color: Color, pos := Vector3.ZERO, rot
 
 
 ## Adds a box. With `collide` it becomes a StaticBody3D on the given layer.
-static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, collide := true, rot_y := 0.0, layer := 1) -> Node3D:
+static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, collide := true, rot_y := 0.0, layer := 1, material: Material = null) -> Node3D:
 	if not collide:
-		return mesh(parent, box_mesh(size), color, pos, Vector3(0, rot_y, 0))
+		return mesh(parent, box_mesh(size), color, pos, Vector3(0, rot_y, 0), 0.0, material)
 	var body := StaticBody3D.new()
 	body.collision_layer = layer
 	body.collision_mask = 0
@@ -128,7 +128,7 @@ static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, colli
 	shape.size = size
 	cs.shape = shape
 	body.add_child(cs)
-	mesh(body, box_mesh(size), color)
+	mesh(body, box_mesh(size), color, Vector3.ZERO, Vector3.ZERO, 0.0, material)
 	return body
 
 
@@ -143,7 +143,7 @@ static func add_box_collision(body: CollisionObject3D, size: Vector3, pos := Vec
 
 ## Four walls with a doorway on one side ("n", "s", "e", "w").
 ## North is -Z. Returns the world position just outside the doorway.
-static func room(parent: Node3D, center: Vector3, w: float, d: float, h: float, door_side: String, color: Color, door_w := 1.6, roof_color := Color(0.25, 0.18, 0.12)) -> Vector3:
+static func room(parent: Node3D, center: Vector3, w: float, d: float, h: float, door_side: String, color: Color, door_w := 1.6, roof_color := Color(0.25, 0.18, 0.12), wall_mat: Material = null, roof_mat: Material = null) -> Vector3:
 	var t := 0.25
 	var sides := {
 		"n": [Vector3(0, 0, -d / 2), w, false],
@@ -160,145 +160,32 @@ static func room(parent: Node3D, center: Vector3, w: float, d: float, h: float, 
 		var base := center + off + Vector3(0, h / 2, 0)
 		if side != door_side:
 			var size := Vector3(t, h, length + t) if along_z else Vector3(length + t, h, t)
-			box(parent, size, base, color)
+			box(parent, size, base, color, true, 0.0, 1, wall_mat)
 			continue
 		var seg := (length - door_w) / 2.0
 		for sgn: float in [-1.0, 1.0]:
 			var shift := sgn * (door_w / 2.0 + seg / 2.0)
 			var p := base + (Vector3(0, 0, shift) if along_z else Vector3(shift, 0, 0))
 			var size := Vector3(t, h, seg) if along_z else Vector3(seg, h, t)
-			box(parent, size, p, color)
+			box(parent, size, p, color, true, 0.0, 1, wall_mat)
 		var lintel_h := 0.5
 		var lp := center + off + Vector3(0, h - lintel_h / 2, 0)
-		box(parent, Vector3(t, lintel_h, door_w) if along_z else Vector3(door_w, lintel_h, t), lp, color.darkened(0.1), false)
+		box(parent, Vector3(t, lintel_h, door_w) if along_z else Vector3(door_w, lintel_h, t), lp, color.darkened(0.1), false, 0.0, 1, wall_mat)
 		outside = center + off * (1.0 + 1.6 / off.length())
 	# Roof (visual only so the navmesh stays walkable inside).
-	var roof := mesh(parent, prism(Vector3(w + 0.8, 1.4, d + 0.8)), roof_color, center + Vector3(0, h + 0.7, 0))
-	roof.rotation.y = 0.0
+	mesh(parent, prism(Vector3(w + 0.8, 1.4, d + 0.8)), roof_color, center + Vector3(0, h + 0.7, 0), Vector3.ZERO, 0.0, roof_mat)
 	return outside
 
 
-static func palm(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> void:
-	var root := Node3D.new()
-	root.position = pos
-	root.rotation.y = rng.randf() * TAU
-	parent.add_child(root)
-	var lean := rng.randf_range(0.05, 0.25)
-	var top := Vector3.ZERO
-	var trunk_color := Color(0.33, 0.24, 0.16)
-	var seg_h := 1.5
-	for i in 4:
-		var dx := lean * (i + 1) * 0.5
-		var center := top + Vector3(dx * 0.5, seg_h * 0.5, 0)
-		mesh(root, cylinder(0.16 - i * 0.02, 0.2 - i * 0.02, seg_h + 0.1, 5), trunk_color, center, Vector3(0, 0, -atan2(dx, seg_h)))
-		top += Vector3(dx, seg_h, 0)
-	var leaf_color := Color(0.12, 0.26, 0.11)
-	for i in 6:
-		var a := TAU * i / 6.0
-		var leaf := mesh(root, box_mesh(Vector3(2.6, 0.06, 0.6)), leaf_color, top + Vector3(cos(a), -0.2, sin(a)) * 1.1)
-		leaf.rotation = Vector3(0, -a, -0.45)
-	# Trunk collider.
-	var body := StaticBody3D.new()
-	body.collision_layer = 1
-	body.collision_mask = 0
-	body.position = pos + Vector3(0, 1.5, 0)
-	parent.add_child(body)
-	var cs := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = 0.25
-	shape.height = 3.0
-	cs.shape = shape
-	body.add_child(cs)
-
-
-static func rock(parent: Node3D, pos: Vector3, size: float, rng: RandomNumberGenerator, collide := true) -> void:
-	var color := Color(0.3, 0.29, 0.27).lerp(Color(0.22, 0.22, 0.24), rng.randf())
-	var scale := Vector3(rng.randf_range(0.8, 1.4), rng.randf_range(0.5, 0.9), rng.randf_range(0.8, 1.3)) * size
-	if collide:
-		var body := StaticBody3D.new()
-		body.collision_layer = 1
-		body.collision_mask = 0
-		body.position = pos
-		parent.add_child(body)
-		var mi := mesh(body, sphere(1.0, 6, 3), color, Vector3.ZERO, Vector3(0, rng.randf() * TAU, 0))
-		mi.scale = scale
-		add_box_collision(body, scale * 1.3, Vector3(0, scale.y * 0.1, 0))
-	else:
-		var mi := mesh(parent, sphere(1.0, 6, 3), color, pos, Vector3(0, rng.randf() * TAU, 0))
-		mi.scale = scale
-
-
-static func bush(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> Node3D:
-	var root := Node3D.new()
-	root.position = pos
-	parent.add_child(root)
-	for i in 3:
-		var s := rng.randf_range(0.7, 1.0)
-		var mi := mesh(root, sphere(1.0, 6, 3), Color(0.1, 0.2, 0.09), Vector3(rng.randf_range(-0.5, 0.5), 0.6, rng.randf_range(-0.5, 0.5)))
-		mi.scale = Vector3(1.1, 0.8, 1.1) * s
-	return root
-
-
-static func skull_post(parent: Node3D, pos: Vector3) -> void:
-	mesh(parent, box_mesh(Vector3(0.08, 1.6, 0.08)), Color(0.3, 0.22, 0.15), pos + Vector3(0, 0.8, 0))
-	mesh(parent, sphere(0.16, 6, 4), Color(0.82, 0.78, 0.68), pos + Vector3(0, 1.72, 0))
-	mesh(parent, box_mesh(Vector3(0.05, 0.04, 0.02)), Color(0.05, 0.05, 0.05), pos + Vector3(-0.06, 1.74, 0.15))
-	mesh(parent, box_mesh(Vector3(0.05, 0.04, 0.02)), Color(0.05, 0.05, 0.05), pos + Vector3(0.06, 1.74, 0.15))
-
-
-static func bones(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> void:
-	for i in 5:
-		var b := mesh(parent, box_mesh(Vector3(0.45, 0.05, 0.05)), Color(0.8, 0.76, 0.66), pos + Vector3(rng.randf_range(-0.5, 0.5), 0.03, rng.randf_range(-0.5, 0.5)))
-		b.rotation.y = rng.randf() * TAU
-
-
-## The Hermit: gaunt, pale, matted grey hair, bone mask, rusty machete.
-## Named pivots (LegL, LegR, ArmL, ArmR, Body) are animated by hermit.gd.
-static func hermit_model() -> Node3D:
-	var root := Node3D.new()
-	var rags := Color(0.24, 0.19, 0.14)
-	var skin := Color(0.62, 0.57, 0.52)
-	var body := Node3D.new()
-	body.name = "Body"
-	root.add_child(body)
-	for side: float in [-1.0, 1.0]:
-		var leg := Node3D.new()
-		leg.name = "LegL" if side < 0 else "LegR"
-		leg.position = Vector3(0.15 * side, 0.95, 0)
-		root.add_child(leg)
-		mesh(leg, box_mesh(Vector3(0.16, 0.95, 0.16)), skin.darkened(0.2), Vector3(0, -0.47, 0))
-		mesh(leg, box_mesh(Vector3(0.2, 0.4, 0.22)), rags, Vector3(0, -0.15, 0))
-	mesh(body, cylinder(0.22, 0.3, 0.8, 6), rags, Vector3(0, 1.35, 0))
-	mesh(body, cylinder(0.1, 0.12, 0.15, 5), skin, Vector3(0, 1.82, 0))
-	# Head bent slightly forward.
-	var head := Node3D.new()
-	head.name = "Head"
-	head.position = Vector3(0, 1.98, 0.04)
-	head.rotation.x = 0.25
-	body.add_child(head)
-	mesh(head, sphere(0.2, 6, 4), skin, Vector3.ZERO)
-	for i in 7:
-		var a := lerpf(-1.4, 1.4, i / 6.0)
-		var hair := mesh(head, box_mesh(Vector3(0.05, 0.55, 0.05)), Color(0.32, 0.32, 0.3), Vector3(sin(a) * 0.17, -0.12, -cos(a) * 0.12 - 0.04))
-		hair.rotation.x = -0.15
-	var mask := mesh(head, prism(Vector3(0.34, 0.42, 0.1)), Color(0.86, 0.83, 0.74), Vector3(0, -0.02, 0.17))
-	mask.rotation.x = PI
-	for side: float in [-1.0, 1.0]:
-		mesh(head, sphere(0.035, 5, 3), Color(1.0, 0.12, 0.05), Vector3(0.07 * side, 0.03, 0.22), Vector3.ZERO, 6.0)
-	for side: float in [-1.0, 1.0]:
-		var arm := Node3D.new()
-		arm.name = "ArmL" if side < 0 else "ArmR"
-		arm.position = Vector3(0.32 * side, 1.7, 0)
-		body.add_child(arm)
-		mesh(arm, box_mesh(Vector3(0.12, 0.85, 0.12)), skin, Vector3(0, -0.42, 0))
-		if side > 0:
-			mesh(arm, box_mesh(Vector3(0.05, 0.14, 0.05)), Color(0.2, 0.13, 0.08), Vector3(0, -0.9, 0.05))
-			mesh(arm, box_mesh(Vector3(0.03, 0.12, 0.7)), Color(0.48, 0.34, 0.28), Vector3(0, -0.92, 0.42))
-	return root
-
-
-## Small models for every item (used for pickups and the held item).
+## Model for an item: the Blender model if present, else a simple fallback.
 static func item_model(id: String) -> Node3D:
+	var model := Assets.instance("item_" + id)
+	if model:
+		return model
+	return _fallback_item(id)
+
+
+static func _fallback_item(id: String) -> Node3D:
 	var root := Node3D.new()
 	var glow := 0.25
 	match id:

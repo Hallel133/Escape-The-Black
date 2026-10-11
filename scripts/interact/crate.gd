@@ -12,6 +12,12 @@ func setup(item := "") -> Crate:
 	# Layer 1 too, so the navmesh routes around it.
 	collision_layer = 1 | 8
 	LowPoly.add_box_collision(self, Vector3(1.0, 0.9, 0.8), Vector3(0, 0.45, 0))
+	var model := Assets.instance("crate")
+	if model:
+		add_child(model)
+		_lid = model.find_child("crate_lid", true, false)
+		if _lid:
+			return self
 	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(1.0, 0.8, 0.8)), Color(0.42, 0.3, 0.18), Vector3(0, 0.4, 0))
 	_lid = Node3D.new()
 	add_child(_lid)

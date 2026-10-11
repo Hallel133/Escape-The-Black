@@ -4,11 +4,12 @@ A low-poly 3D survival horror game inspired by *Granny*, built with **Godot 4.4*
 Runs on PC, web and phones.
 
 You wake up in a hut on an island where nothing has changed for ages.
-The **Hermit** lives here: a feral cannibal castaway with a bone mask and a rusty machete.
+A **caveman** lives here: a hunched, primal cannibal who eats anything that moves, breathes or lives.
+He wears a horned skull mask with red eyes glowing through it, and carries a spiked bone club.
 He hunts by sound and sight.
 You have **5 days** to get off the island. Each time he catches you, you lose a day.
 
-Status: **alpha**. Everything is built from code: low-poly meshes, synthesized sounds, and the navmesh. There are no asset files.
+Status: **alpha**. The 3D models are built with Blender scripts and the textures with a Python script (see *Art pipeline*). Sounds are synthesized in code.
 
 ## Quick start (בעברית)
 1. מתקינים את [Godot 4.4](https://godotengine.org/download) (גרסת Standard, לא .NET).
@@ -26,7 +27,7 @@ Status: **alpha**. Everything is built from code: low-poly meshes, synthesized s
 Helpers:
 * **Rusty Key**: opens the shed.
 * **Crowbar**: opens the boarded bunker and nailed crates.
-* **Flare Gun**: stuns the Hermit for about 20 s. One shot each, and there are two on the island.
+* **Flare Gun**: stuns the caveman for about 20 s. One shot each, and there are two on the island.
 
 Items are placed at random every run. The key and the crowbar are always somewhere in the open.
 
@@ -60,7 +61,7 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
 ## Tests
 
 ```bash
-# Headless smoke test: world build, items, Hermit AI states, catch → next day, all 3 escapes.
+# Headless smoke test: world build, items, caveman AI states, catch → next day, all 3 escapes.
 godot --headless --path . --import
 godot --headless --path . res://tests/smoke_test.tscn
 
@@ -77,20 +78,53 @@ export_presets.cfg            Web / Windows / Linux / Android
 scenes/menu.tscn, main.tscn   tiny scenes; all content is built in code
 scripts/autoload/
   game_state.gd               day, difficulty, escape progress, input map
-  noise_bus.gd                every noise the Hermit can hear
+  noise_bus.gd                every noise the caveman can hear
+  assets.gd                   loads the .glb models, textures, shared materials
   sfx.gd                      procedural sound effects (no audio files)
 scripts/world/
-  island.gd                   terrain, landmarks, props, item spawns, traps, navmesh bake
-  lowpoly.gd                  flat-shaded mesh helpers + Hermit/item models
+  island.gd                   terrain, landmarks, item spawns, traps, navmesh bake
+  forest.gd                   jungle scattering (MultiMesh chunks + trunk colliders)
+  lowpoly.gd                  helpers for code-built geometry (walls, boxes)
 scripts/player/               first-person controller, touch controls
-scripts/enemy/hermit.gd       Hermit AI state machine
+scripts/enemy/caveman.gd      caveman AI state machine + animations
 scripts/interact/             pickups, doors, crates, hiding spots, traps, ladder, escape stations
 scripts/ui/                   HUD (prompts, journal, vignette, pause, end screens), main menu
 scripts/main.gd               game loop: intro, caught → next day, endings
-tests/                        smoke test + screenshot tool
+tests/                        smoke test, screenshot tool, model gallery
+assets/textures/              generated textures (+ normal maps)
+assets/models/                generated .glb models
+assets/shaders/               terrain, foliage (wind), water
+assets/source/                escape_assets.blend (all models, editable in Blender)
+tools/textures/               texture generator (numpy + Pillow)
+tools/blender/                Blender scripts that build every model
 docs/GAME_DESIGN.md           design doc
 ```
 
-To replace placeholder art, change the functions in `scripts/world/lowpoly.gd`
-(for example `hermit_model()` and `item_model()`) so they instance imported `.glb` scenes.
-To replace a sound, set `Sfx._streams["name"]` to a loaded `AudioStream`.
+## Art pipeline
+
+Everything visual is generated, so you can tweak a number and rebuild:
+
+```bash
+# 1. Textures -> assets/textures/*.png
+python3 tools/textures/make_textures.py
+
+# 2. Models -> assets/models/*.glb and assets/source/escape_assets.blend
+blender --background --python tools/blender/build_assets.py
+#    (or: pip install bpy && python tools/blender/build_assets.py [vegetation props items caveman])
+
+# 3. Let Godot import, then set texture import flags (VRAM + mipmaps + normal maps)
+godot --headless --path . --import
+python3 tools/textures/set_import_flags.py
+godot --headless --path . --import
+
+# Preview every model and the caveman animations
+godot --path . res://tests/gallery.tscn -- /tmp/gallery
+```
+
+* Blender materials named `lib_*` (bark, leaves, skin, ...) are swapped at runtime for the shared
+  textured materials in `scripts/autoload/assets.gd`. Other materials keep their Blender colours.
+* You can also open `assets/source/escape_assets.blend` and edit by hand, then export a model as
+  `.glb` into `assets/models/` with the same name. Godot picks it up automatically.
+* The caveman's animations are named `idle`, `walk`, `run`, `search`, `stunned` and `attack`
+  (exported from Blender as `*-loop` actions, which Godot imports as looping).
+* To replace a sound, set `Sfx._streams["name"]` to a loaded `AudioStream`.

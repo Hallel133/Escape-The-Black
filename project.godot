@@ -17,6 +17,7 @@ config/icon="res://icon.svg"
 GameState="*res://scripts/autoload/game_state.gd"
 NoiseBus="*res://scripts/autoload/noise_bus.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
+Assets="*res://scripts/autoload/assets.gd"
 
 [display]
 
@@ -25,6 +26,11 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
+
+[filesystem]
+
+import/blender/enabled=false
+import/fbx2gltf/enabled=false
 
 [layer_names]
 

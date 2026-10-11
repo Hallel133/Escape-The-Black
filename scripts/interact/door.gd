@@ -1,7 +1,7 @@
 class_name Door
 extends Interactable
 ## Hinged door. Place this node at the hinge with local +X along the wall.
-## The Hermit opens unlocked doors when he walks up to them.
+## The Caveman opens unlocked doors when he walks up to them.
 
 var locked_with := ""
 var consume_key := true
@@ -19,13 +19,15 @@ func setup(w: float, h: float, color: Color, lock := "", consume := true) -> Doo
 	collision_layer = 8 | 16
 	_closed_yaw = rotation.y
 	LowPoly.add_box_collision(self, Vector3(w, h, 0.12), Vector3(w / 2, h / 2, 0))
-	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(w, h, 0.1)), color, Vector3(w / 2, h / 2, 0))
+	var wood := Assets.surface("planks", color.lightened(0.5), 0.85, 0.0, 0.7, false)
+	# Rotated a quarter turn so the planks run vertically.
+	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(h, w, 0.1)), color, Vector3(w / 2, h / 2, 0), Vector3(0, 0, PI / 2), 0.0, wood)
 	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.08, 0.08, 0.16)), Color(0.3, 0.3, 0.3), Vector3(w - 0.15, h * 0.48, 0))
 	if lock == "crowbar":
 		_boards = Node3D.new()
 		add_child(_boards)
 		for i in 3:
-			var b := LowPoly.mesh(_boards, LowPoly.box_mesh(Vector3(w + 0.4, 0.18, 0.06)), Color(0.45, 0.32, 0.2), Vector3(w / 2, 0.5 + i * 0.6, 0.1))
+			var b := LowPoly.mesh(_boards, LowPoly.box_mesh(Vector3(w + 0.4, 0.18, 0.06)), Color(0.45, 0.32, 0.2), Vector3(w / 2, 0.5 + i * 0.6, 0.1), Vector3.ZERO, 0.0, wood)
 			b.rotation.z = 0.25 * (1 if i % 2 == 0 else -1)
 	elif lock == "key":
 		LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.14, 0.2, 0.2)), Color(0.6, 0.5, 0.2), Vector3(w - 0.15, h * 0.42, 0.06))
@@ -76,6 +78,6 @@ func _physics_process(delta: float) -> void:
 		return
 	_check_t = 0.25
 	var mid := global_position + global_basis.x * (width / 2)
-	for h: Node3D in get_tree().get_nodes_in_group("hermit"):
+	for h: Node3D in get_tree().get_nodes_in_group("caveman"):
 		if h.global_position.distance_to(mid) < 2.0:
-			set_open(true, "hermit")
+			set_open(true, "caveman")

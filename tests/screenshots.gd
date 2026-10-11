@@ -18,21 +18,26 @@ func _ready() -> void:
 	await get_tree().create_timer(5.0).timeout
 	var island: Island = main.island
 	var player: Player = main.player
-	var hermit: Hermit = main.hermit
-	hermit.enabled = false
+	var caveman: Caveman = main.caveman
+	caveman.enabled = false
 
 	await _shot("01_hut", player, island.player_spawn, PI, -0.05)
 	var c := island.ground_v(Island.HUT)
 	await _shot("02_outside", player, c + Vector3(-6, 0, 12), deg_to_rad(-150), -0.1)
-	hermit.global_position = island.ground(4, 12)
-	hermit.rotation.y = atan2(-2.0, 3.0)
-	await _shot("03_hermit", player, island.ground(2.0, 15.0), atan2(-2.0, 3.0), 0.12)
+	caveman.global_position = island.ground(4, 12)
+	caveman.rotation.y = atan2(-2.0, 3.0)
+	await _shot("03_caveman", player, island.ground(2.0, 15.0), atan2(-2.0, 3.0), 0.12)
 	await _shot("04_dock", player, Vector3(-2, 0.9, island.dock_start_z - 3), deg_to_rad(-10), -0.15)
 	var t := island.ground_v(Island.TOWER)
 	await _shot("05_tower_view", player, Vector3(t.x, t.y + 9.2, t.z), deg_to_rad(80), -0.3)
 	await _shot("06_circle", player, island.ground_v(Island.CIRCLE + Vector2(11, 3)), deg_to_rad(80), -0.05)
 	await _shot("07_lighthouse", player, island.ground_v(Island.LIGHTHOUSE + Vector2(8, -8)), deg_to_rad(135), 0.1)
 	await _shot("08_radio_shack", player, island.ground_v(Island.RADIO + Vector2(-8, 1)), deg_to_rad(-90), 0.0)
+	await _shot("09_forest", player, island.ground(-18, -8), deg_to_rad(30), 0.05)
+	await _shot("10_forest_b", player, island.ground(20, -18), deg_to_rad(200), 0.1)
+	caveman.global_position = island.ground(-16, -14)
+	caveman.rotation.y = atan2(-2.0, 6.0)
+	await _shot("11_caveman_forest", player, island.ground(-18, -8), atan2(-2.0, 6.0), 0.08)
 	get_tree().quit()
 
 

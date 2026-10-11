@@ -1,0 +1,369 @@
+"""Generates every texture the game uses (tileable albedo + normal maps and
+alpha-cut foliage atlases) into assets/textures/.
+
+    python3 tools/textures/make_textures.py
+
+Only needs numpy and Pillow. Deterministic: same output every run.
+"""
+import math
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+OUT = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "textures")
+SIZE = 512
+
+
+# --- noise helpers -----------------------------------------------------------
+
+def fbm(seed, size=SIZE, beta=2.2, ax=1.0, ay=1.0, low_cut=0.0):
+    """Tileable fractal noise in [0, 1] made by filtering white noise in the
+    frequency domain (power ~ 1/f^beta). ax/ay stretch it (bark streaks)."""
+    rng = np.random.default_rng(seed)
+    f = np.fft.fft2(rng.standard_normal((size, size)))
+    fy = np.fft.fftfreq(size)[:, None] * ay
+    fx = np.fft.fftfreq(size)[None, :] * ax
+    r = np.sqrt(fx * fx + fy * fy)
+    r[0, 0] = 1.0
+    amp = 1.0 / r ** (beta / 2.0)
+    if low_cut > 0:
+        amp *= np.clip(r * size / low_cut, 0, 1)
+    amp[0, 0] = 0.0
+    n = np.real(np.fft.ifft2(f * amp))
+    n -= n.min()
+    return n / max(n.max(), 1e-9)
+
+
+def ridged(seed, **kw):
+    return 1.0 - np.abs(fbm(seed, **kw) * 2.0 - 1.0)
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def colorize(t, stops):
+    """Maps t in [0,1] through a list of (pos, (r,g,b)) stops."""
+    t = np.clip(t, 0, 1)
+    out = np.zeros(t.shape + (3,))
+    pos = [p for p, _ in stops]
+    for c in range(3):
+        out[..., c] = np.interp(t, pos, [col[c] for _, col in stops])
+    return out
+
+
+def save_rgb(name, rgb):
+    img = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8), "RGB")
+    img.save(os.path.join(OUT, name + ".png"), optimize=True)
+
+
+def save_normal(name, height, strength=4.0):
+    """OpenGL-style normal map (green = up), tileable."""
+    dx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
+    dy = (np.roll(height, 1, axis=0) - np.roll(height, -1, axis=0)) * 0.5
+    n = np.dstack([-dx * strength * SIZE / 64, -dy * strength * SIZE / 64, np.ones_like(height)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    save_rgb(name + "_n", n * 0.5 + 0.5)
+
+
+def shade(rgb, height, amount=0.35):
+    """Bakes a little height-based darkening into albedo (cavities)."""
+    return rgb * (1.0 - amount + amount * height[..., None])
+
+
+# --- ground ------------------------------------------------------------------
+
+def grass():
+    base = fbm(1, beta=2.0)
+    fine = fbm(2, beta=0.8)
+    blades = fbm(3, beta=1.0, ax=1.0, ay=0.15)
+    t = base * 0.55 + fine * 0.25 + blades * 0.2
+    rgb = colorize(t, [(0.0, (0.07, 0.11, 0.04)), (0.45, (0.16, 0.24, 0.08)), (0.75, (0.26, 0.33, 0.12)), (1.0, (0.38, 0.4, 0.2))])
+    dry = fbm(4, beta=2.6)
+    rgb = lerp(rgb, rgb * np.array([1.5, 1.2, 0.7]), np.clip((dry - 0.6) * 2.5, 0, 1)[..., None] * 0.5)
+    save_rgb("grass", rgb)
+    save_normal("grass", fine * 0.6 + blades * 0.4, 2.0)
+
+
+def forest_floor():
+    base = fbm(10, beta=2.2)
+    litter = fbm(11, beta=0.6)
+    h = base * 0.5 + litter * 0.5
+    rgb = colorize(h, [(0.0, (0.07, 0.05, 0.03)), (0.5, (0.18, 0.12, 0.07)), (0.8, (0.28, 0.2, 0.1)), (1.0, (0.36, 0.3, 0.14))])
+    # Scattered dead leaves.
+    img = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    rng = np.random.default_rng(12)
+    for _ in range(900):
+        x, y = rng.integers(0, SIZE, 2)
+        r = rng.integers(3, 9)
+        c = tuple(int(v) for v in rng.choice([(70, 45, 20), (95, 60, 25), (50, 40, 18), (60, 70, 25)], 1)[0])
+        a = rng.uniform(0, math.pi)
+        pts = [(x + math.cos(a + k * math.pi / 2) * (r if k % 2 == 0 else r * 0.45), y + math.sin(a + k * math.pi / 2) * (r if k % 2 == 0 else r * 0.45)) for k in range(4)]
+        for ox in (-SIZE, 0, SIZE):
+            for oy in (-SIZE, 0, SIZE):
+                d.polygon([(px + ox, py + oy) for px, py in pts], fill=c)
+    rgb = np.asarray(img) / 255.0
+    save_rgb("forest_floor", rgb)
+    save_normal("forest_floor", h, 3.0)
+
+
+def sand():
+    base = fbm(20, beta=2.4)
+    grain = np.random.default_rng(21).random((SIZE, SIZE))
+    yy = np.arange(SIZE)[:, None] / SIZE
+    xx = np.arange(SIZE)[None, :] / SIZE
+    ripples = 0.5 + 0.5 * np.sin((yy * 9 + base * 1.5 + xx * 2) * 2 * math.pi)
+    h = ripples * 0.4 + base * 0.4 + grain * 0.2
+    rgb = colorize(base * 0.7 + grain * 0.3, [(0.0, (0.42, 0.37, 0.26)), (0.6, (0.6, 0.53, 0.38)), (1.0, (0.72, 0.65, 0.48))])
+    save_rgb("sand", shade(rgb, ripples, 0.15))
+    save_normal("sand", h, 1.5)
+
+
+def rock():
+    big = fbm(30, beta=2.6)
+    cracks = ridged(31, beta=2.0) ** 6
+    fine = fbm(32, beta=1.0)
+    h = big * 0.5 + fine * 0.3 - cracks * 0.4
+    h = (h - h.min()) / (h.max() - h.min())
+    rgb = colorize(big * 0.6 + fine * 0.4, [(0.0, (0.16, 0.16, 0.16)), (0.5, (0.32, 0.31, 0.29)), (1.0, (0.5, 0.48, 0.44))])
+    moss = np.clip((fbm(33, beta=2.4) - 0.55) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.13, 0.2, 0.08]), moss[..., None] * 0.7)
+    rgb *= 1 - cracks[..., None] * 0.7
+    save_rgb("rock", rgb)
+    save_normal("rock", h, 5.0)
+
+
+# --- wood / plants -----------------------------------------------------------
+
+def bark():
+    streak = fbm(40, beta=2.0, ax=0.08, ay=1.0)
+    fine = fbm(41, beta=1.2, ax=0.3, ay=1.0)
+    knots = ridged(42, beta=2.4) ** 8
+    h = streak * 0.6 + fine * 0.4 - knots * 0.3
+    furrows = (np.abs(np.sin((np.arange(SIZE)[None, :] / SIZE * 14 + streak * 2.0) * math.pi)) ** 0.5)
+    h = h * 0.6 + furrows * 0.4
+    rgb = colorize(h, [(0.0, (0.05, 0.035, 0.02)), (0.5, (0.18, 0.12, 0.08)), (1.0, (0.33, 0.26, 0.18))])
+    moss = np.clip((fbm(43, beta=2.5) - 0.6) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.12, 0.17, 0.06]), moss[..., None] * 0.6)
+    save_rgb("bark", rgb)
+    save_normal("bark", h, 6.0)
+
+
+def palm_bark():
+    yy = np.arange(SIZE)[:, None] / SIZE
+    xx = np.arange(SIZE)[None, :] / SIZE
+    noise = fbm(50, beta=1.8)
+    rings = np.abs(np.sin((yy * 8 + noise * 0.15) * math.pi))
+    scales = np.abs(np.sin((xx * 6 + yy * 8) * math.pi)) * np.abs(np.sin((xx * 6 - yy * 8) * math.pi))
+    h = rings ** 0.4 * 0.6 + scales * 0.25 + noise * 0.15
+    rgb = colorize(h, [(0.0, (0.08, 0.06, 0.04)), (0.6, (0.3, 0.24, 0.16)), (1.0, (0.45, 0.38, 0.27))])
+    save_rgb("palm_bark", rgb)
+    save_normal("palm_bark", h, 5.0)
+
+
+def planks():
+    yy = np.arange(SIZE)[:, None] / SIZE
+    rows = 4
+    row = np.floor(yy * rows)
+    grain = fbm(60, beta=2.0, ax=0.05, ay=1.0)
+    rng = np.random.default_rng(61)
+    tone = rng.uniform(0.75, 1.15, rows)[row.astype(int)]
+    gap = (np.abs((yy * rows) % 1.0 - 0.5) > 0.47).astype(float)
+    h = (grain * 0.7 + fbm(62, beta=1.0) * 0.3) * (1 - gap)
+    rgb = colorize(grain, [(0.0, (0.14, 0.09, 0.05)), (0.5, (0.28, 0.19, 0.11)), (1.0, (0.4, 0.29, 0.17))]) * tone[..., None]
+    rgb *= (1 - gap[..., None] * 0.85)
+    rgb = lerp(rgb, rgb * 0.6, np.clip(fbm(63, beta=2.6) - 0.5, 0, 1)[..., None])
+    save_rgb("planks", rgb)
+    save_normal("planks", h, 4.0)
+
+
+def thatch():
+    straw = fbm(70, beta=1.6, ax=0.04, ay=1.0)
+    layers = np.abs(np.sin(np.arange(SIZE)[:, None] / SIZE * 6 * math.pi + fbm(71) * 2))
+    h = straw * 0.7 + layers * 0.3
+    rgb = colorize(h, [(0.0, (0.1, 0.08, 0.04)), (0.5, (0.32, 0.26, 0.13)), (1.0, (0.5, 0.42, 0.24))])
+    save_rgb("thatch", rgb)
+    save_normal("thatch", h, 5.0)
+
+
+def stone_wall():
+    rng = np.random.default_rng(80)
+    img = Image.new("L", (SIZE, SIZE), 0)
+    d = ImageDraw.Draw(img)
+    rows = 6
+    rh = SIZE / rows
+    for r in range(rows):
+        x = -rng.uniform(0, 80)
+        while x < SIZE:
+            w = rng.uniform(60, 130)
+            v = int(rng.uniform(150, 255))
+            box = [x + 3, r * rh + 3, x + w - 3, (r + 1) * rh - 3]
+            for ox in (-SIZE, 0, SIZE):
+                d.rounded_rectangle([box[0] + ox, box[1], box[2] + ox, box[3]], radius=10, fill=v)
+            x += w
+    blocks = np.asarray(img.filter(ImageFilter.GaussianBlur(2))) / 255.0
+    noise = fbm(81, beta=1.6)
+    h = blocks * 0.75 + noise * 0.25
+    rgb = colorize(noise, [(0.0, (0.22, 0.21, 0.2)), (1.0, (0.5, 0.48, 0.45))]) * (0.35 + 0.65 * blocks[..., None])
+    save_rgb("stone_wall", rgb)
+    save_normal("stone_wall", h, 5.0)
+
+
+def concrete():
+    n = fbm(90, beta=2.4)
+    fine = fbm(91, beta=0.9)
+    stains = np.clip(fbm(92, beta=2.8, ax=1.0, ay=0.3) - 0.45, 0, 1)
+    rgb = colorize(n * 0.6 + fine * 0.4, [(0.0, (0.28, 0.28, 0.27)), (1.0, (0.5, 0.5, 0.48))])
+    rgb *= 1 - stains[..., None] * 0.6
+    save_rgb("concrete", rgb)
+    save_normal("concrete", fine * 0.5 + n * 0.5, 2.0)
+
+
+def rust_metal():
+    n = fbm(100, beta=2.2)
+    rust = np.clip((fbm(101, beta=2.0) - 0.35) * 2, 0, 1)
+    rgb = lerp(colorize(n, [(0.0, (0.25, 0.26, 0.27)), (1.0, (0.45, 0.46, 0.47))]),
+               colorize(fbm(102, beta=1.0), [(0.0, (0.25, 0.1, 0.04)), (1.0, (0.5, 0.25, 0.1))]), rust[..., None])
+    save_rgb("rust_metal", rgb)
+    save_normal("rust_metal", n * 0.5 + rust * 0.5, 2.0)
+
+
+# --- character ----------------------------------------------------------------
+
+def skin():
+    # Weathered skin, smeared with grey ash and ochre war paint.
+    n = fbm(110, beta=2.0)
+    pores = fbm(111, beta=0.7)
+    rgb = colorize(n * 0.7 + pores * 0.3, [(0.0, (0.3, 0.24, 0.19)), (0.5, (0.41, 0.33, 0.26)), (1.0, (0.5, 0.41, 0.32))])
+    ash = np.clip((fbm(112, beta=2.2, ax=0.4, ay=1.0) - 0.5) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.4, 0.39, 0.37]), ash[..., None] * 0.4)
+    dirt = np.clip((fbm(113, beta=2.6) - 0.55) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.14, 0.1, 0.07]), dirt[..., None] * 0.75)
+    # Ochre stripes.
+    xx = np.arange(SIZE)[None, :] / SIZE
+    stripes = (np.abs(np.sin((xx * 5 + fbm(114) * 0.3) * math.pi)) > 0.985) * (fbm(115, beta=2.8) > 0.62)
+    rgb = lerp(rgb, np.array([0.38, 0.14, 0.07]), stripes[..., None] * 0.6)
+    save_rgb("skin", rgb)
+    save_normal("skin", pores * 0.6 + n * 0.4, 2.5)
+
+
+def fur():
+    strands = fbm(120, beta=1.2, ax=0.06, ay=1.0)
+    clumps = fbm(121, beta=2.4)
+    h = strands * 0.7 + clumps * 0.3
+    rgb = colorize(h, [(0.0, (0.06, 0.04, 0.03)), (0.5, (0.2, 0.14, 0.09)), (1.0, (0.36, 0.27, 0.18))])
+    save_rgb("fur", rgb)
+    save_normal("fur", h, 6.0)
+
+
+def hair():
+    strands = fbm(130, beta=1.0, ax=0.03, ay=1.0)
+    rgb = colorize(strands, [(0.0, (0.03, 0.03, 0.03)), (0.6, (0.12, 0.11, 0.1)), (1.0, (0.3, 0.29, 0.27))])
+    save_rgb("hair", rgb)
+    save_normal("hair", strands, 5.0)
+
+
+def bone():
+    n = fbm(140, beta=2.0)
+    cracks = ridged(141, beta=2.6) ** 14
+    rgb = colorize(n, [(0.0, (0.55, 0.5, 0.4)), (1.0, (0.86, 0.82, 0.7))])
+    rgb *= 1 - cracks[..., None] * 0.6
+    stains = np.clip((fbm(142, beta=2.6) - 0.55) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.4, 0.3, 0.2]), stains[..., None] * 0.4)
+    save_rgb("bone", rgb)
+    save_normal("bone", n - cracks * 0.5, 3.0)
+
+
+# --- foliage atlases (RGBA, alpha cut) ----------------------------------------
+
+SS = 2  # supersampling
+
+
+def leaf_poly(cx, cy, length, width, angle, steps=10):
+    pts = []
+    for side in (1, -1):
+        rng_ = range(steps + 1) if side == 1 else range(steps, -1, -1)
+        for i in rng_:
+            t = i / steps
+            w = math.sin(math.pi * t) ** 0.8 * width * side
+            x, y = t * length, w
+            pts.append((cx + x * math.cos(angle) - y * math.sin(angle), cy + x * math.sin(angle) + y * math.cos(angle)))
+    return pts
+
+
+def save_rgba(name, img):
+    img = img.resize((img.width // SS, img.height // SS), Image.LANCZOS)
+    img.save(os.path.join(OUT, name + ".png"), optimize=True)
+
+
+def leaves(name, seed, palette, count=70, size=SIZE):
+    S = size * SS
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    rng = np.random.default_rng(seed)
+    for _ in range(count):
+        cx, cy = rng.uniform(0.12, 0.88, 2) * S
+        ln = rng.uniform(0.14, 0.24) * S
+        wd = ln * rng.uniform(0.22, 0.32)
+        a = rng.uniform(0, 2 * math.pi)
+        base = np.array(palette[rng.integers(len(palette))]) * rng.uniform(0.75, 1.15)
+        col = tuple(int(c) for c in np.clip(base, 0, 255)) + (255,)
+        d.polygon(leaf_poly(cx, cy, ln, wd, a), fill=col)
+        vein = tuple(int(c * 0.6) for c in col[:3]) + (255,)
+        d.line([(cx, cy), (cx + ln * math.cos(a), cy + ln * math.sin(a))], fill=vein, width=2 * SS)
+    save_rgba(name, img)
+
+
+def frond(name, seed, color, leaflets=26, droop=0.0):
+    """Palm/fern frond: rib along X (left = base), leaflets on both sides."""
+    W, H = SIZE * 2 * SS, SIZE // 2 * SS
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    rng = np.random.default_rng(seed)
+    cy = H / 2
+    d.line([(0, cy), (W, cy)], fill=tuple(int(c * 0.7) for c in color) + (255,), width=5 * SS)
+    for i in range(leaflets):
+        t = (i + 0.5) / leaflets
+        x = t * W * 0.97
+        ln = (0.15 + 0.85 * math.sin(math.pi * min(1.0, t * 1.1)) ** 0.7) * H * 0.48
+        for side in (1, -1):
+            a = side * (math.pi / 2 - 0.55 - rng.uniform(-0.1, 0.1)) + droop
+            col = tuple(int(c * rng.uniform(0.8, 1.15)) for c in color) + (255,)
+            d.polygon(leaf_poly(x, cy, ln, ln * 0.16, a, 8), fill=col)
+    save_rgba(name, img)
+
+
+def grass_blades():
+    W, H = SIZE * SS, SIZE * SS
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    rng = np.random.default_rng(150)
+    for _ in range(60):
+        x = rng.uniform(0.05, 0.95) * W
+        h = rng.uniform(0.45, 0.98) * H
+        lean = rng.uniform(-0.2, 0.2) * H
+        w = rng.uniform(0.012, 0.025) * W
+        col = (int(rng.uniform(40, 80)), int(rng.uniform(70, 110)), int(rng.uniform(20, 40)), 255)
+        d.polygon([(x - w, H), (x + w, H), (x + lean, H - h)], fill=col)
+    save_rgba("grass_blades", img)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    jobs = [grass, forest_floor, sand, rock, bark, palm_bark, planks, thatch, stone_wall,
+            concrete, rust_metal, skin, fur, hair, bone, grass_blades]
+    for job in jobs:
+        job()
+        print("texture:", job.__name__)
+    leaves("leaves", 160, [(40, 70, 25), (55, 85, 30), (30, 55, 20), (70, 90, 35)])
+    leaves("bush_leaves", 161, [(30, 52, 22), (45, 70, 28), (25, 45, 18)], count=90)
+    frond("palm_frond", 170, (60, 95, 35), 30)
+    frond("fern_frond", 171, (45, 85, 30), 22)
+    print("texture: foliage atlases")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

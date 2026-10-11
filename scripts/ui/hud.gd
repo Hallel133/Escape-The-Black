@@ -23,7 +23,7 @@ const ENDINGS := {
 }
 
 var player: Player
-var hermit: Hermit
+var caveman: Caveman
 var touch: TouchControls
 var paused := false
 var ended := false
@@ -161,9 +161,9 @@ func _exit_tree() -> void:
 		GameState.progress_changed.disconnect(_refresh_journal)
 
 
-func setup(p: Player, h: Hermit) -> void:
+func setup(p: Player, h: Caveman) -> void:
 	player = p
-	hermit = h
+	caveman = h
 	player.held_changed.connect(func(_id): _refresh_held())
 	_refresh_journal()
 	_refresh_held()
@@ -285,7 +285,7 @@ func show_end(won: bool, ending: String) -> void:
 	else:
 		_end_title.text = "THE BLACK TAKES YOU"
 		_end_title.add_theme_color_override("font_color", Color(0.85, 0.1, 0.08))
-		_end_text.text = "Five days. Five chances. The fire is lit, and the Hermit is humming.\n\nGAME OVER"
+		_end_text.text = "Five days. Five chances. The fire is lit, and the Caveman is humming.\n\nGAME OVER"
 	_end_panel.visible = true
 	_fade.color.a = 0.0
 
@@ -324,14 +324,14 @@ func _process(delta: float) -> void:
 
 
 func _update_danger(delta: float) -> void:
-	if hermit == null or player.input_locked:
+	if caveman == null or player.input_locked:
 		_vignette_mat.set_shader_parameter("intensity", 0.45)
 		return
-	var d := hermit.global_position.distance_to(player.global_position)
+	var d := caveman.global_position.distance_to(player.global_position)
 	var danger := clampf(1.0 - (d - 4.0) / 18.0, 0.0, 1.0)
-	if hermit.state == Hermit.State.CHASE:
+	if caveman.state == Caveman.State.CHASE:
 		danger = maxf(danger, 0.75)
-	elif hermit.state == Hermit.State.STUNNED:
+	elif caveman.state == Caveman.State.STUNNED:
 		danger *= 0.3
 	_vignette_mat.set_shader_parameter("intensity", 0.45 + danger * 0.45)
 	_vignette_mat.set_shader_parameter("tint", Color(0, 0, 0).lerp(Color(0.45, 0.0, 0.0), danger))

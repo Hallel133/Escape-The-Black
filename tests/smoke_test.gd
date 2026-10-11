@@ -43,12 +43,13 @@ func _run() -> void:
 
 	var island: Island = main.island
 	var player: Player = main.player
-	var hermit: Hermit = main.hermit
+	var caveman: Caveman = main.caveman
 	GameState.escaped.connect(func(e): _endings.append(e))
 
 	print("World")
 	check(island.nav.navigation_mesh.get_polygon_count() > 100, "navmesh baked (%d polygons)" % island.nav.navigation_mesh.get_polygon_count())
 	check(island.height_at(0, 0) > 0.5, "hut stands above the sea")
+	check(island.forest.trees_planted > 150, "forest planted (%d trees)" % island.forest.trees_planted)
 	check(island.dock_start_z < -30.0, "dock found on the north shore (z=%.1f)" % island.dock_start_z)
 	for id in ["planks", "hammer", "fuel", "battery", "wire", "booster", "key", "crowbar"]:
 		check(island.count_items(id) == 1, "one %s on the island" % id)
@@ -60,30 +61,33 @@ func _run() -> void:
 	await seconds(4.6)
 	check(not player.input_locked, "intro finished, player can move")
 
-	print("Hermit AI")
+	print("Caveman AI")
 	var far := island.waypoints[3]
-	hermit.reset_to(far)
-	hermit._ignore_sight_t = 0.0
+	caveman.reset_to(far)
+	caveman._ignore_sight_t = 0.0
 	player.teleport_to(island.player_spawn)
 	await frames(3)
-	check(hermit.state == Hermit.State.PATROL, "starts in patrol")
+	check(caveman.state == Caveman.State.PATROL, "starts in patrol")
 	NoiseBus.emit_noise(far + Vector3(4, 0, 0), 1.0, "player")
-	check(hermit.state == Hermit.State.INVESTIGATE, "noise nearby -> investigate")
+	check(caveman.state == Caveman.State.INVESTIGATE, "noise nearby -> investigate")
 	NoiseBus.emit_noise(far + Vector3(4, 0, 0), 1.0, "player")
-	hermit.reset_to(far)
+	caveman.reset_to(far)
 	NoiseBus.emit_noise(far + Vector3(60, 0, 0), 0.3, "player")
-	check(hermit.state == Hermit.State.PATROL, "quiet far noise is ignored")
+	check(caveman.state == Caveman.State.PATROL, "quiet far noise is ignored")
 
 	# Put the player on the dock in front of him with the flashlight on.
 	var dock_a := Vector3(0, 0.9, island.dock_start_z - 2.0)
 	var dock_b := Vector3(0, 0.9, island.dock_start_z - 9.0)
-	hermit.reset_to(dock_a)
-	hermit._ignore_sight_t = 0.0
-	hermit.rotation.y = PI  # face -Z (along the dock)
+	caveman.enabled = false
+	caveman.reset_to(dock_a)
+	caveman._ignore_sight_t = 0.0
+	caveman.rotation.y = PI  # face -Z (along the dock)
 	player.teleport_to(dock_b)
 	player.set_flashlight(true)
-	await seconds(0.5)
-	check(hermit.state == Hermit.State.CHASE, "sees the player -> chase (state=%s)" % Hermit.STATE_NAMES[hermit.state])
+	await frames(3)
+	caveman._sense()
+	check(caveman.state == Caveman.State.CHASE, "sees the player -> chase (state=%s)" % Caveman.STATE_NAMES[caveman.state])
+	caveman.enabled = true
 
 	print("Catch / day loop")
 	var day_before := GameState.day
@@ -93,9 +97,9 @@ func _run() -> void:
 	check(not player.input_locked, "player can move again")
 
 	print("Stun")
-	hermit.stun()
-	check(hermit.state == Hermit.State.STUNNED, "flare stuns him")
-	hermit.enabled = false
+	caveman.stun()
+	check(caveman.state == Caveman.State.STUNNED, "flare stuns him")
+	caveman.enabled = false
 
 	print("Escape routes")
 	var boat: BoatStation = _station(BoatStation)

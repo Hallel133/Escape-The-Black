@@ -1,6 +1,6 @@
 class_name HideSpot
 extends Interactable
-## Bed, locker, barrel or bush. If the Hermit did not see you get in,
+## Bed, locker, barrel or bush. If the Caveman did not see you get in,
 ## he cannot find you.
 
 var label := "Hide"
