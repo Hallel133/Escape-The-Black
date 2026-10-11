@@ -1,0 +1,347 @@
+class_name Hermit
+extends CharacterBody3D
+## The Hermit: a feral cannibal castaway who has lived alone on the island
+## for decades. He hunts by sound and sight.
+##
+## PATROL -> wanders between the island's landmarks, humming.
+## INVESTIGATE -> walks to a noise he heard.
+## CHASE -> runs at the player while he can see them.
+## SEARCH -> lost the player: checks around the last known position.
+## STUNNED -> hit by a flare.
+
+signal caught_player
+signal state_changed(state: int)
+
+enum State { PATROL, INVESTIGATE, CHASE, SEARCH, STUNNED }
+const STATE_NAMES := ["Patrol", "Investigate", "Chase", "Search", "Stunned"]
+
+const CATCH_DISTANCE := 1.35
+const EYE_HEIGHT := 1.9
+const BASE_HEARING := 14.0
+
+var state: int = State.PATROL
+var player: Player
+var waypoints: Array[Vector3] = []
+var agent: NavigationAgent3D
+var model: Node3D
+var enabled := true
+
+var _target := Vector3.ZERO
+var _wait := 0.0
+var _sense_t := 0.0
+var _repath_t := 0.0
+var _last_seen := Vector3.ZERO
+var _since_seen := 99.0
+var _search_t := 0.0
+var _stun_t := 0.0
+var _hum_t := 4.0
+var _stuck_t := 0.0
+var _ignore_sight_t := 0.0
+var _saw_hide := false
+var _anim_t := 0.0
+var _say_t := 0.0
+
+
+func _ready() -> void:
+	add_to_group("hermit")
+	collision_layer = GameState.L_HERMIT
+	collision_mask = GameState.L_WORLD | GameState.L_DOOR
+	var cs := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.4
+	capsule.height = 2.1
+	cs.shape = capsule
+	cs.position.y = 1.05
+	add_child(cs)
+
+	model = LowPoly.hermit_model()
+	add_child(model)
+
+	agent = NavigationAgent3D.new()
+	agent.path_desired_distance = 0.8
+	agent.target_desired_distance = 1.0
+	agent.radius = 0.5
+	agent.height = 2.0
+	agent.path_max_distance = 4.0
+	add_child(agent)
+
+	NoiseBus.noise_made.connect(_on_noise)
+
+
+func setup(p: Player, points: Array[Vector3]) -> void:
+	player = p
+	waypoints = points
+	_enter(State.PATROL)
+
+
+func reset_to(pos: Vector3) -> void:
+	global_position = pos
+	velocity = Vector3.ZERO
+	_since_seen = 99.0
+	_saw_hide = false
+	_ignore_sight_t = 3.0
+	model.rotation = Vector3.ZERO
+	_enter(State.PATROL)
+
+
+func stun() -> void:
+	_stun_t = GameState.by_difficulty(25.0, 20.0, 14.0)
+	_enter(State.STUNNED)
+	Sfx.play_3d("stun", global_position, 4.0)
+	GameState.say("Direct hit! He's down - RUN!")
+
+
+# --- tuning ----------------------------------------------------------------
+
+func _speed() -> float:
+	var day_bonus := 0.15 * (GameState.day - 1)
+	match state:
+		State.CHASE:
+			return GameState.by_difficulty(4.2, 4.8, 5.4) + day_bonus
+		State.INVESTIGATE:
+			return GameState.by_difficulty(2.8, 3.3, 3.8) + day_bonus
+		State.SEARCH:
+			return 2.6 + day_bonus
+		State.STUNNED:
+			return 0.0
+	return GameState.by_difficulty(1.8, 2.1, 2.4) + day_bonus
+
+
+func _vision_range() -> float:
+	var r := lerpf(15.0, 11.0, GameState.darkness())
+	if player.flashlight_on:
+		r += 12.0
+	if player.crouching:
+		r *= 0.6
+	return r
+
+
+# --- state machine -------------------------------------------------------
+
+func _enter(s: int) -> void:
+	var prev := state
+	state = s
+	match s:
+		State.PATROL:
+			_pick_waypoint()
+		State.INVESTIGATE:
+			_wait = 0.0
+		State.CHASE:
+			_stuck_t = 0.0
+			if prev != State.CHASE:
+				Sfx.play("stinger", -2.0)
+		State.SEARCH:
+			_search_t = 10.0
+			_go(_last_seen)
+		State.STUNNED:
+			velocity = Vector3.ZERO
+	if prev != s:
+		state_changed.emit(s)
+
+
+func _go(pos: Vector3) -> void:
+	_target = pos
+	agent.target_position = pos
+
+
+func _pick_waypoint() -> void:
+	if waypoints.is_empty():
+		return
+	var choice := waypoints[randi() % waypoints.size()]
+	for i in 4:
+		if choice.distance_to(global_position) > 12.0:
+			break
+		choice = waypoints[randi() % waypoints.size()]
+	_wait = 0.0
+	_go(choice)
+
+
+func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
+	if not enabled or source == "hermit" or state == State.STUNNED or state == State.CHASE:
+		return
+	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3)
+	if global_position.distance_to(pos) > radius:
+		return
+	if state == State.PATROL and source in ["player", "trap"] and _say_t <= 0.0:
+		GameState.say("...he heard that.")
+		_say_t = 6.0
+	_enter(State.INVESTIGATE)
+	_go(pos)
+
+
+func _physics_process(delta: float) -> void:
+	if not enabled or player == null:
+		return
+	_say_t -= delta
+	_ignore_sight_t -= delta
+	_since_seen += delta
+
+	_sense_t -= delta
+	if _sense_t <= 0.0:
+		_sense_t = 0.15
+		_sense()
+
+	match state:
+		State.PATROL:
+			_hum_t -= delta
+			if _hum_t <= 0.0:
+				_hum_t = randf_range(6.0, 11.0)
+				Sfx.play_3d("hum", global_position + Vector3.UP * 1.8, 0.0, randf_range(0.9, 1.05), 45.0)
+			if _arrived():
+				_wait += delta
+				if _wait > 2.5:
+					_pick_waypoint()
+		State.INVESTIGATE:
+			if _arrived():
+				_wait += delta
+				model.rotation.y = sin(_wait * 2.0) * 0.9
+				if _wait > 4.0:
+					model.rotation.y = 0.0
+					_enter(State.PATROL)
+		State.CHASE:
+			_update_chase(delta)
+		State.SEARCH:
+			_search_t -= delta
+			if _arrived():
+				var off := Vector3(randf_range(-7, 7), 0, randf_range(-7, 7))
+				_go(_closest_nav_point(_last_seen + off))
+			if _search_t <= 0.0:
+				_enter(State.PATROL)
+		State.STUNNED:
+			_stun_t -= delta
+			if _stun_t <= 0.0:
+				GameState.say("You hear him get back up...")
+				_enter(State.SEARCH)
+
+	_move(delta)
+	_animate(delta)
+
+
+func _update_chase(delta: float) -> void:
+	_repath_t -= delta
+	var target := player.global_position
+	if player.hidden_in:
+		# He catches you if he watched you climb in.
+		if not _saw_hide and _since_seen < 0.6:
+			_saw_hide = true
+		if not _saw_hide:
+			_enter(State.SEARCH)
+			return
+		target = player.hidden_in.exit_point
+	if _repath_t <= 0.0:
+		_repath_t = 0.2
+		_go(target)
+
+	var flat_dist := Vector2(global_position.x - target.x, global_position.z - target.z).length()
+	if flat_dist < CATCH_DISTANCE + (0.4 if player.hidden_in else 0.0) and absf(global_position.y - target.y) < 1.8:
+		_catch()
+		return
+
+	if _since_seen > 1.8 and not _saw_hide:
+		_enter(State.SEARCH)
+		return
+
+	# Can't reach the player (e.g. up the tower)? Give up after a while.
+	if agent.is_navigation_finished() and flat_dist > 2.5:
+		_stuck_t += delta
+		if _stuck_t > 5.0:
+			_ignore_sight_t = 8.0
+			GameState.say("He grunts and turns away...")
+			_enter(State.PATROL)
+	else:
+		_stuck_t = 0.0
+
+
+func _catch() -> void:
+	velocity = Vector3.ZERO
+	_saw_hide = false
+	caught_player.emit()
+
+
+func _sense() -> void:
+	if state == State.STUNNED:
+		return
+	if player.hidden_in:
+		return
+	_saw_hide = false
+	if _ignore_sight_t > 0.0:
+		return
+	if _can_see_player():
+		_last_seen = player.global_position
+		_since_seen = 0.0
+		if state != State.CHASE:
+			if state == State.PATROL or state == State.INVESTIGATE or state == State.SEARCH:
+				GameState.say("HE SEES YOU!")
+			_enter(State.CHASE)
+
+
+func can_see_player() -> bool:
+	return _can_see_player()
+
+
+func _can_see_player() -> bool:
+	if player.hidden_in:
+		return false
+	var eye := global_position + Vector3.UP * EYE_HEIGHT
+	var target := player.camera.global_position
+	var to := target - eye
+	var dist := to.length()
+	if dist > _vision_range():
+		return false
+	var forward := model.global_basis.z
+	forward.y = 0
+	var flat_to := Vector3(to.x, 0, to.z).normalized()
+	if dist > 2.5 and forward.normalized().dot(flat_to) < cos(deg_to_rad(65)):
+		return false
+	var q := PhysicsRayQueryParameters3D.create(eye, target, GameState.L_WORLD | GameState.L_DOOR)
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _arrived() -> bool:
+	return agent.is_navigation_finished()
+
+
+func _move(delta: float) -> void:
+	var speed := _speed()
+	var horizontal := Vector3.ZERO
+	if speed > 0.0 and not agent.is_navigation_finished():
+		var next := agent.get_next_path_position()
+		horizontal = next - global_position
+		horizontal.y = 0
+		if horizontal.length() > 0.05:
+			horizontal = horizontal.normalized() * speed
+		else:
+			horizontal = Vector3.ZERO
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+	velocity.y = -0.5 if is_on_floor() else velocity.y - 18.0 * delta
+	move_and_slide()
+	if horizontal.length() > 0.1:
+		# The model faces +Z.
+		var yaw := atan2(horizontal.x, horizontal.z)
+		rotation.y = lerp_angle(rotation.y, yaw, 8.0 * delta)
+
+
+func _animate(delta: float) -> void:
+	var moving := Vector2(velocity.x, velocity.z).length()
+	_anim_t += delta * (2.0 + moving * 2.2)
+	var swing := sin(_anim_t) * clampf(moving / 4.0, 0.0, 1.0) * 0.7
+	var body := model.get_node("Body") as Node3D
+	model.get_node("LegL").rotation.x = swing
+	model.get_node("LegR").rotation.x = -swing
+	var arm_l := body.get_node("ArmL") as Node3D
+	var arm_r := body.get_node("ArmR") as Node3D
+	if state == State.STUNNED:
+		body.rotation.x = lerpf(body.rotation.x, 0.5, 4.0 * delta)
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.0, 4.0 * delta)
+		return
+	body.rotation.x = lerpf(body.rotation.x, 0.25 if state == State.CHASE else 0.1, 4.0 * delta)
+	arm_l.rotation.x = -swing
+	var raised := -2.3 + sin(_anim_t * 2.0) * 0.4
+	arm_r.rotation.x = lerpf(arm_r.rotation.x, raised if state == State.CHASE else swing, 6.0 * delta)
+	body.position.y = absf(sin(_anim_t)) * 0.04
+
+
+func _closest_nav_point(p: Vector3) -> Vector3:
+	return NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, p)

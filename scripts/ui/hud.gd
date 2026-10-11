@@ -1,0 +1,365 @@
+class_name Hud
+extends CanvasLayer
+## In-game overlay: prompts, day counter, escape journal, danger vignette,
+## heartbeat, messages, pause menu and end screen.
+
+signal restart_requested
+signal menu_requested
+
+const VIGNETTE_SHADER := """
+shader_type canvas_item;
+uniform float intensity = 0.4;
+uniform vec4 tint : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+void fragment() {
+	float d = distance(UV, vec2(0.5));
+	COLOR = vec4(tint.rgb, smoothstep(0.3, 0.8, d) * intensity);
+}
+"""
+
+const ENDINGS := {
+	"boat": ["YOU ESCAPED BY SEA", "The engine coughs, catches, roars. You don't look back.\nBehind you, across the water, someone is humming."],
+	"radio": ["RESCUED", "Searchlights cut through the black. Hands pull you aboard.\nOn the beach a figure in a bone mask watches you leave."],
+	"aliens": ["TAKEN", "The circle fills with light and the stones begin to sing.\nYou rise into the sky. Whatever answered your call... it was not human."],
+}
+
+var player: Player
+var hermit: Hermit
+var touch: TouchControls
+var paused := false
+var ended := false
+
+var _root: Control
+var _prompt: Label
+var _day: Label
+var _journal: Label
+var _held: Label
+var _msg: Label
+var _seq: Label
+var _stamina: ColorRect
+var _crosshair: ColorRect
+var _vignette: ColorRect
+var _vignette_mat: ShaderMaterial
+var _fade: ColorRect
+var _card_title: Label
+var _card_text: Label
+var _pause_panel: Control
+var _end_panel: Control
+var _end_title: Label
+var _end_text: Label
+var _msg_t := 0.0
+var _heart_t := 0.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
+
+	_vignette = ColorRect.new()
+	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader := Shader.new()
+	shader.code = VIGNETTE_SHADER
+	_vignette_mat = ShaderMaterial.new()
+	_vignette_mat.shader = shader
+	_vignette.material = _vignette_mat
+	_root.add_child(_vignette)
+
+	_crosshair = ColorRect.new()
+	_crosshair.color = Color(1, 1, 1, 0.6)
+	_crosshair.size = Vector2(4, 4)
+	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	_crosshair.position -= Vector2(2, 2)
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_crosshair)
+
+	_prompt = _label(22, HORIZONTAL_ALIGNMENT_CENTER)
+	_prompt.set_anchors_preset(Control.PRESET_CENTER)
+	_prompt.offset_left = -400
+	_prompt.offset_right = 400
+	_prompt.offset_top = 28
+	_prompt.offset_bottom = 60
+
+	_day = _label(26, HORIZONTAL_ALIGNMENT_LEFT)
+	_day.position = Vector2(24, 16)
+	_day.add_theme_color_override("font_color", Color(0.85, 0.15, 0.1))
+
+	_journal = _label(15, HORIZONTAL_ALIGNMENT_RIGHT)
+	_journal.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_journal.offset_left = -420
+	_journal.offset_right = -20
+	_journal.offset_top = 16
+	_journal.offset_bottom = 120
+	_journal.modulate.a = 0.85
+
+	_held = _label(20, HORIZONTAL_ALIGNMENT_CENTER)
+	_held.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_held.offset_left = -300
+	_held.offset_right = 300
+	_held.offset_top = -64
+	_held.offset_bottom = -36
+
+	_stamina = ColorRect.new()
+	_stamina.color = Color(0.8, 0.8, 0.75, 0.6)
+	_stamina.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_stamina.offset_left = -80
+	_stamina.offset_right = 80
+	_stamina.offset_top = -26
+	_stamina.offset_bottom = -22
+	_stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_stamina)
+
+	_msg = _label(20, HORIZONTAL_ALIGNMENT_CENTER)
+	_msg.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_msg.offset_left = -500
+	_msg.offset_right = 500
+	_msg.offset_top = 70
+	_msg.offset_bottom = 130
+	_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	_seq = _label(30, HORIZONTAL_ALIGNMENT_CENTER)
+	_seq.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_seq.offset_left = -400
+	_seq.offset_right = 400
+	_seq.offset_top = 130
+	_seq.offset_bottom = 175
+	_seq.add_theme_color_override("font_color", Color(1.0, 0.75, 0.3))
+
+	_fade = ColorRect.new()
+	_fade.color = Color(0, 0, 0, 1)
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fade)
+
+	_card_title = _label(64, HORIZONTAL_ALIGNMENT_CENTER, self)
+	_card_title.set_anchors_preset(Control.PRESET_CENTER)
+	_card_title.offset_left = -500
+	_card_title.offset_right = 500
+	_card_title.offset_top = -90
+	_card_title.offset_bottom = -10
+	_card_title.add_theme_color_override("font_color", Color(0.8, 0.1, 0.08))
+	_card_text = _label(20, HORIZONTAL_ALIGNMENT_CENTER, self)
+	_card_text.set_anchors_preset(Control.PRESET_CENTER)
+	_card_text.offset_left = -500
+	_card_text.offset_right = 500
+	_card_text.offset_top = 0
+	_card_text.offset_bottom = 120
+	_card_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	_build_pause()
+	_build_end()
+	GameState.message.connect(_on_message)
+	GameState.progress_changed.connect(_refresh_journal)
+
+
+func _exit_tree() -> void:
+	if GameState.message.is_connected(_on_message):
+		GameState.message.disconnect(_on_message)
+	if GameState.progress_changed.is_connected(_refresh_journal):
+		GameState.progress_changed.disconnect(_refresh_journal)
+
+
+func setup(p: Player, h: Hermit) -> void:
+	player = p
+	hermit = h
+	player.held_changed.connect(func(_id): _refresh_held())
+	_refresh_journal()
+	_refresh_held()
+
+
+func add_touch(t: TouchControls) -> void:
+	touch = t
+	t.process_mode = Node.PROCESS_MODE_ALWAYS
+	_root.add_child(t)
+	_held.offset_top = -110
+	_held.offset_bottom = -82
+
+
+func _label(font_size: int, align: HorizontalAlignment, parent: Node = null) -> Label:
+	var l := Label.new()
+	l.horizontal_alignment = align
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_constant_override("outline_size", 6)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	(parent if parent else _root).add_child(l)
+	return l
+
+
+func _button(text: String, parent: Control, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(260, 54)
+	b.add_theme_font_size_override("font_size", 22)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _panel() -> VBoxContainer:
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.75)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 14)
+	bg.add_child(box)
+	bg.visible = false
+	return box
+
+
+func _build_pause() -> void:
+	var box := _panel()
+	_pause_panel = box.get_parent()
+	var title := _label(48, HORIZONTAL_ALIGNMENT_CENTER, box)
+	title.text = "PAUSED"
+	_button("Resume", box, set_paused.bind(false))
+	_button("Restart", box, func(): restart_requested.emit())
+	_button("Main Menu", box, func(): menu_requested.emit())
+
+
+func _build_end() -> void:
+	var box := _panel()
+	_end_panel = box.get_parent()
+	_end_title = _label(56, HORIZONTAL_ALIGNMENT_CENTER, box)
+	_end_text = _label(20, HORIZONTAL_ALIGNMENT_CENTER, box)
+	_end_text.custom_minimum_size = Vector2(700, 0)
+	_end_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_button("Play Again", box, func(): restart_requested.emit())
+	_button("Main Menu", box, func(): menu_requested.emit())
+
+
+# --- public ----------------------------------------------------------------
+
+func fade(to_alpha: float, duration: float) -> Signal:
+	var tw := create_tween()
+	tw.tween_property(_fade, "color:a", to_alpha, duration)
+	return tw.finished
+
+
+func show_card(title: String, text: String) -> void:
+	_card_title.text = title
+	_card_text.text = text
+	_card_title.visible = true
+	_card_text.visible = true
+
+
+func hide_card() -> void:
+	_card_title.visible = false
+	_card_text.visible = false
+
+
+func set_paused(p: bool) -> void:
+	if ended:
+		return
+	paused = p
+	get_tree().paused = p
+	_pause_panel.visible = p
+	if touch:
+		touch.release_all()
+		touch.visible = not p
+	if p:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not GameState.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func show_end(won: bool, ending: String) -> void:
+	ended = true
+	hide_card()
+	if touch:
+		touch.release_all()
+		touch.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if won:
+		var info: Array = ENDINGS.get(ending, ["ESCAPED", ""])
+		_end_title.text = info[0]
+		_end_title.add_theme_color_override("font_color", Color(0.9, 0.85, 0.6))
+		_end_text.text = "%s\n\nSurvived until day %d of %d (%s)." % [info[1], GameState.day, GameState.MAX_DAYS, GameState.DIFFICULTY_NAMES[GameState.difficulty]]
+	else:
+		_end_title.text = "THE BLACK TAKES YOU"
+		_end_title.add_theme_color_override("font_color", Color(0.85, 0.1, 0.08))
+		_end_text.text = "Five days. Five chances. The fire is lit, and the Hermit is humming.\n\nGAME OVER"
+	_end_panel.visible = true
+	_fade.color.a = 0.0
+
+
+# --- per frame -------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if Input.is_action_just_pressed("pause") and not ended and player and not player.input_locked:
+		set_paused(not paused)
+	if player == null or paused:
+		return
+
+	_day.text = "DAY %d / %d" % [GameState.day, GameState.MAX_DAYS]
+	var f := player.focus
+	var prompt := f.get_prompt(player) if f else ""
+	if prompt == "" and player.held == "flaregun" and not player.hidden_in:
+		prompt = "Fire flare at him"
+	if prompt != "" and not GameState.touch_mode:
+		prompt = "[E]  " + prompt
+	_prompt.text = prompt
+	_crosshair.color = Color(1, 0.85, 0.4, 0.9) if f else Color(1, 1, 1, 0.45)
+	_stamina.visible = player.stamina < 0.99
+	_stamina.scale.x = player.stamina
+	_stamina.pivot_offset = Vector2(_stamina.size.x / 2.0, 0)
+
+	_msg_t -= delta
+	_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)
+
+	var seq_text := ""
+	for s: EscapeStation in get_tree().get_nodes_in_group("stations"):
+		if s.seq_active:
+			seq_text = s.sequence_text()
+	_seq.text = seq_text
+
+	_update_danger(delta)
+
+
+func _update_danger(delta: float) -> void:
+	if hermit == null or player.input_locked:
+		_vignette_mat.set_shader_parameter("intensity", 0.45)
+		return
+	var d := hermit.global_position.distance_to(player.global_position)
+	var danger := clampf(1.0 - (d - 4.0) / 18.0, 0.0, 1.0)
+	if hermit.state == Hermit.State.CHASE:
+		danger = maxf(danger, 0.75)
+	elif hermit.state == Hermit.State.STUNNED:
+		danger *= 0.3
+	_vignette_mat.set_shader_parameter("intensity", 0.45 + danger * 0.45)
+	_vignette_mat.set_shader_parameter("tint", Color(0, 0, 0).lerp(Color(0.45, 0.0, 0.0), danger))
+	if danger > 0.25:
+		_heart_t -= delta
+		if _heart_t <= 0.0:
+			_heart_t = lerpf(1.3, 0.42, danger)
+			Sfx.play("heartbeat", lerpf(-12.0, 0.0, danger))
+
+
+func _on_message(text: String) -> void:
+	_msg.text = text
+	_msg_t = 3.5
+
+
+func _refresh_held() -> void:
+	if player.held == "":
+		_held.text = ""
+	else:
+		var hint := "" if GameState.touch_mode else "   [G] drop"
+		_held.text = "Holding: %s%s" % [GameState.item_name(player.held), hint]
+
+
+func _refresh_journal() -> void:
+	var p := GameState.progress
+	var tick := func(b) -> String: return "[x]" if b else "[ ]"
+	_journal.text = "BOAT   %s planks  %s nailed  %s fuel\nRADIO  %s battery  %s wire  %s booster\nRITUAL  crystals %d/3" % [
+		tick.call(p.boat_planks), tick.call(p.boat_hull), tick.call(p.boat_fuel),
+		tick.call(p.radio_battery), tick.call(p.radio_wire), tick.call(p.radio_booster),
+		p.crystals,
+	]

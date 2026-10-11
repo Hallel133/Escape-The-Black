@@ -1,0 +1,662 @@
+class_name Island
+extends Node3D
+## Builds the whole island from code: terrain, landmarks, props, items,
+## hiding spots, noise traps, and the navigation mesh the Hermit walks on.
+##
+## North is -Z. Layout (top view):
+##        dock + boat (N)
+##   bunker          .
+##  stone circle   HUT (0,0)   radio hill + tower (E)
+##     lighthouse          shed (SE)
+
+const EXTENT := 100.0
+const STEP := 4.0
+const N := 50  # cells per side: 2 * EXTENT / STEP
+
+const HUT := Vector2(0, 0)
+const RADIO := Vector2(40, 15)
+const TOWER := Vector2(46, 20)
+const CIRCLE := Vector2(-42, 8)
+const LIGHTHOUSE := Vector2(-28, 44)
+const SHED := Vector2(30, 40)
+const BUNKER := Vector2(-36, -32)
+
+var nav: NavigationRegion3D
+var dyn: Node3D
+
+var player_spawn := Vector3.ZERO
+var player_spawn_yaw := PI
+var hermit_spawn := Vector3.ZERO
+var waypoints: Array[Vector3] = []
+var dock_start_z := -55.0
+
+var _noise := FastNoiseLite.new()
+var _heights := PackedFloat32Array()
+var _flat_zones: Array = []  # [Vector2 center, float radius, float height]
+var _rng := RandomNumberGenerator.new()  # layout (fixed)
+var _item_rng := RandomNumberGenerator.new()  # item placement (per run)
+var _open_spots: Array = []  # {pos, tag, crate}
+var _gated_spots: Array = []
+
+
+func build(run_seed: int) -> void:
+	add_to_group("island")
+	_rng.seed = 7
+	_item_rng.seed = run_seed
+	_noise.seed = 11
+	_noise.frequency = 0.035
+	_noise.fractal_octaves = 3
+
+	nav = NavigationRegion3D.new()
+	nav.name = "Static"
+	add_child(nav)
+	dyn = Node3D.new()
+	dyn.name = "Dynamic"
+	add_child(dyn)
+
+	_setup_flat_zones()
+	_compute_heights()
+	_build_terrain()
+	_build_ocean()
+	_build_hut()
+	_build_dock()
+	_build_radio_hill()
+	_build_circle()
+	_build_lighthouse()
+	_build_shed()
+	_build_bunker()
+	_build_crates()
+	_build_props()
+	_build_wild_hides()
+	_build_traps()
+	_build_waypoints()
+	_place_items()
+	_bake_navigation()
+
+
+# --- terrain ---------------------------------------------------------------
+
+func _raw_height(x: float, z: float) -> float:
+	var d := Vector2(x, z).length()
+	var n := _noise.get_noise_2d(x, z)
+	var edge := 58.0 + _noise.get_noise_2d(x * 0.4 + 300.0, z * 0.4) * 10.0
+	var m := (edge - d) / 16.0
+	var h := 0.0
+	if m > 0.0:
+		h = minf(m, 1.0) * (2.2 + n * 1.4) + 0.3
+	else:
+		h = m * 5.0 + 0.3
+	h += 9.0 * exp(-(pow(x - RADIO.x - 3.0, 2) + pow(z - RADIO.y - 3.0, 2)) / (2.0 * 13.0 * 13.0))
+	h += 3.0 * exp(-(pow(x - BUNKER.x, 2) + pow(z - BUNKER.y, 2)) / (2.0 * 10.0 * 10.0))
+	return h
+
+
+func _setup_flat_zones() -> void:
+	var zones := [
+		[HUT + Vector2(0, 3), 11.0],
+		[(RADIO + TOWER) * 0.5, 8.5],
+		[CIRCLE, 10.0],
+		[LIGHTHOUSE, 6.0],
+		[SHED, 5.0],
+		[BUNKER, 6.5],
+	]
+	for z in zones:
+		var c: Vector2 = z[0]
+		_flat_zones.append([c, z[1], maxf(_raw_height(c.x, c.y), 1.2)])
+
+
+func _shaped_height(x: float, z: float) -> float:
+	var h := _raw_height(x, z)
+	for zone in _flat_zones:
+		var c: Vector2 = zone[0]
+		var t := smoothstep(zone[1], zone[1] + 7.0, Vector2(x, z).distance_to(c))
+		h = lerpf(zone[2], h, t)
+	return h
+
+
+func _compute_heights() -> void:
+	_heights.resize((N + 1) * (N + 1))
+	for j in N + 1:
+		for i in N + 1:
+			_heights[j * (N + 1) + i] = _shaped_height(-EXTENT + i * STEP, -EXTENT + j * STEP)
+
+
+func _h(i: int, j: int) -> float:
+	return _heights[clampi(j, 0, N) * (N + 1) + clampi(i, 0, N)]
+
+
+## Exact height of the terrain mesh at (x, z).
+func height_at(x: float, z: float) -> float:
+	var fx := (x + EXTENT) / STEP
+	var fz := (z + EXTENT) / STEP
+	var i := clampi(int(floor(fx)), 0, N - 1)
+	var j := clampi(int(floor(fz)), 0, N - 1)
+	var u := clampf(fx - i, 0.0, 1.0)
+	var v := clampf(fz - j, 0.0, 1.0)
+	var h00 := _h(i, j)
+	var h10 := _h(i + 1, j)
+	var h01 := _h(i, j + 1)
+	var h11 := _h(i + 1, j + 1)
+	if u >= v:
+		return h00 + u * (h10 - h00) + v * (h11 - h10)
+	return h00 + v * (h01 - h00) + u * (h11 - h01)
+
+
+func ground(x: float, z: float) -> Vector3:
+	return Vector3(x, height_at(x, z), z)
+
+
+func ground_v(p: Vector2) -> Vector3:
+	return ground(p.x, p.y)
+
+
+func _build_terrain() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces := PackedVector3Array()
+	for j in N:
+		for i in N:
+			var x0 := -EXTENT + i * STEP
+			var z0 := -EXTENT + j * STEP
+			var a := Vector3(x0, _h(i, j), z0)
+			var b := Vector3(x0 + STEP, _h(i + 1, j), z0)
+			var c := Vector3(x0 + STEP, _h(i + 1, j + 1), z0 + STEP)
+			var d := Vector3(x0, _h(i, j + 1), z0 + STEP)
+			for tri in [[a, b, c], [a, c, d]]:
+				var p0: Vector3 = tri[0]
+				var p1: Vector3 = tri[1]
+				var p2: Vector3 = tri[2]
+				var n := (p2 - p0).cross(p1 - p0).normalized()
+				var avg := (p0.y + p1.y + p2.y) / 3.0
+				st.set_normal(n)
+				st.set_color(_ground_color(avg, n.y))
+				st.add_vertex(p0)
+				st.add_vertex(p1)
+				st.add_vertex(p2)
+				faces.append(p0)
+				faces.append(p1)
+				faces.append(p2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = LowPoly.vertex_color_mat()
+	nav.add_child(mi)
+
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	nav.add_child(body)
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+
+
+func _ground_color(h: float, ny: float) -> Color:
+	var jitter := _rng.randf_range(-0.03, 0.03)
+	var c: Color
+	if h < -0.2:
+		c = Color(0.2, 0.19, 0.15)
+	elif h < 1.0:
+		c = Color(0.52, 0.47, 0.34)
+	elif ny < 0.82:
+		c = Color(0.3, 0.29, 0.27)
+	else:
+		c = Color(0.17, 0.25, 0.13).lerp(Color(0.24, 0.27, 0.15), clampf((h - 1.0) / 6.0, 0.0, 1.0))
+	return Color(c.r + jitter, c.g + jitter, c.b + jitter)
+
+
+func _build_ocean() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(700, 700)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.03, 0.1, 0.13)
+	m.roughness = 0.08
+	m.metallic = 0.6
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	mi.material_override = m
+	mi.position.y = -0.05
+	add_child(mi)
+
+
+# --- landmarks ------------------------------------------------------------
+
+func _door(hinge: Vector3, yaw: float, lock := "", consume := true, color := Color(0.3, 0.21, 0.13)) -> Door:
+	var d := Door.new()
+	dyn.add_child(d)
+	d.position = hinge
+	d.rotation.y = yaw
+	d.setup(1.6, 2.1, color, lock, consume)
+	return d
+
+
+func _hide(lbl: String, pos: Vector3, size: Vector3, exit_pt: Vector3, cam_h: float) -> HideSpot:
+	var h := HideSpot.new()
+	dyn.add_child(h)
+	h.position = pos
+	h.setup(lbl, size, Vector3(0, size.y / 2, 0), pos, exit_pt, cam_h)
+	return h
+
+
+func _spot(pos: Vector3, tag := "open") -> void:
+	var s := {"pos": pos, "tag": tag, "crate": null}
+	if tag == "open":
+		_open_spots.append(s)
+	else:
+		_gated_spots.append(s)
+
+
+func _light(pos: Vector3, color: Color, energy: float, rng: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = rng
+	l.position = pos
+	nav.add_child(l)
+	return l
+
+
+func _build_hut() -> void:
+	var c := ground_v(HUT)
+	var wall := Color(0.33, 0.25, 0.17)
+	LowPoly.room(nav, c, 7.0, 6.0, 2.6, "s", wall)
+	_door(c + Vector3(-0.8, 0, 3.0), 0.0)
+	# Floor boards (visual).
+	LowPoly.box(nav, Vector3(6.8, 0.05, 5.8), c + Vector3(0, 0.02, 0), Color(0.25, 0.18, 0.11), false)
+	# Bed - you can hide under it.
+	var bed := c + Vector3(-2.3, 0, -1.6)
+	LowPoly.box(nav, Vector3(1.3, 0.12, 2.2), bed + Vector3(0, 0.55, 0), Color(0.38, 0.3, 0.2))
+	LowPoly.box(nav, Vector3(1.1, 0.12, 2.0), bed + Vector3(0, 0.66, 0), Color(0.45, 0.42, 0.35), false)
+	for x: float in [-0.55, 0.55]:
+		for z: float in [-1.0, 1.0]:
+			LowPoly.box(nav, Vector3(0.1, 0.5, 0.1), bed + Vector3(x, 0.25, z), Color(0.3, 0.22, 0.14), false)
+	_hide("Hide under the bed", bed, Vector3(1.5, 0.8, 2.4), c + Vector3(-1.1, 0, -1.6), 0.3)
+	# Table.
+	var table := c + Vector3(2.3, 0, -1.8)
+	LowPoly.box(nav, Vector3(1.4, 0.08, 0.9), table + Vector3(0, 0.82, 0), Color(0.36, 0.26, 0.16))
+	for x: float in [-0.6, 0.6]:
+		for z: float in [-0.35, 0.35]:
+			LowPoly.box(nav, Vector3(0.08, 0.8, 0.08), table + Vector3(x, 0.4, z), Color(0.3, 0.22, 0.14), false)
+	LowPoly.mesh(nav, LowPoly.cylinder(0.15, 0.12, 0.25, 6), Color(0.2, 0.2, 0.2), table + Vector3(0.3, 0.98, 0.1))
+	_spot(table + Vector3(-0.2, 0.86, 0))
+	_spot(c + Vector3(2.5, 0.05, 1.6))
+	# Dim lantern inside.
+	LowPoly.mesh(nav, LowPoly.sphere(0.1, 6, 4), Color(1.0, 0.6, 0.2), c + Vector3(0, 2.2, 0), Vector3.ZERO, 1.2)
+	_light(c + Vector3(0, 2.0, 0), Color(1.0, 0.6, 0.3), 0.7, 6.0)
+	# Campfire and the Hermit's leftovers.
+	var fire := ground_v(HUT + Vector2(3.5, 8.0))
+	for i in 7:
+		var a := TAU * i / 7.0
+		LowPoly.rock(nav, fire + Vector3(cos(a), 0.05, sin(a)) * 0.8, 0.22, _rng, false)
+	for i in 3:
+		var stick := LowPoly.mesh(nav, LowPoly.box_mesh(Vector3(0.9, 0.12, 0.12)), Color(0.15, 0.1, 0.06), fire + Vector3(0, 0.1, 0))
+		stick.rotation.y = i * 1.05
+	LowPoly.mesh(nav, LowPoly.sphere(0.25, 5, 3), Color(1.0, 0.3, 0.05), fire + Vector3(0, 0.2, 0), Vector3.ZERO, 4.0)
+	_light(fire + Vector3(0, 0.8, 0), Color(1.0, 0.4, 0.15), 1.6, 9.0)
+	LowPoly.bones(nav, fire + Vector3(-1.6, 0, 1.0), _rng)
+	LowPoly.bones(nav, c + Vector3(-3.0, 0, 4.5), _rng)
+	for x: float in [-2.2, 2.2]:
+		LowPoly.skull_post(nav, ground_v(HUT + Vector2(x, 6.0)))
+	_spot(ground_v(HUT + Vector2(1.5, 10.0)))
+
+	player_spawn = c + Vector3(-0.6, 0.1, -0.8)
+	player_spawn_yaw = PI
+
+
+func _build_dock() -> void:
+	# Walk north from the hut until the ground drops to dock height.
+	var z := -20.0
+	while z > -90.0 and height_at(0.0, z) > 0.75:
+		z -= 0.5
+	dock_start_z = z
+	var deck_len := 16.0
+	var mid := Vector3(0, 0.65, dock_start_z + 1.0 - deck_len / 2.0)
+	LowPoly.box(nav, Vector3(2.4, 0.3, deck_len), mid, Color(0.32, 0.24, 0.16))
+	for i in 6:
+		for x: float in [-1.1, 1.1]:
+			LowPoly.box(nav, Vector3(0.2, 2.5, 0.2), Vector3(x, -0.6, dock_start_z - i * 3.0), Color(0.22, 0.16, 0.1), false)
+	var boat := BoatStation.new()
+	dyn.add_child(boat)
+	boat.position = Vector3(2.3, 0.05, dock_start_z - 11.0)
+	boat.setup()
+	_spot(Vector3(-0.4, 0.82, dock_start_z - 14.0))
+	_spot(ground(-6.0, dock_start_z + 5.0))
+	# Barrel on the beach.
+	_barrel(ground(4.0, dock_start_z + 4.0))
+
+
+func _barrel(pos: Vector3) -> void:
+	LowPoly.mesh(nav, LowPoly.cylinder(0.45, 0.45, 1.15, 8), Color(0.3, 0.2, 0.12), pos + Vector3(0, 0.57, 0))
+	LowPoly.mesh(nav, LowPoly.cylinder(0.47, 0.47, 0.08, 8), Color(0.2, 0.2, 0.2), pos + Vector3(0, 0.9, 0))
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.position = pos
+	nav.add_child(body)
+	LowPoly.add_box_collision(body, Vector3(0.8, 1.15, 0.8), Vector3(0, 0.57, 0))
+	var toward_center := Vector3(-pos.x, 0, -pos.z).normalized()
+	var exit_pt := pos + toward_center * 1.2
+	exit_pt.y = height_at(exit_pt.x, exit_pt.z) + 0.05
+	_hide("Hide in the barrel", pos, Vector3(1.0, 1.3, 1.0), exit_pt, 0.95)
+
+
+func _build_radio_hill() -> void:
+	var c := ground_v(RADIO)
+	LowPoly.room(nav, c, 5.0, 4.0, 2.4, "w", Color(0.36, 0.33, 0.28), 1.6, Color(0.3, 0.12, 0.1))
+	_door(c + Vector3(-2.5, 0, -0.8), -PI / 2)
+	# Radio table.
+	var table := c + Vector3(1.6, 0, 0)
+	LowPoly.box(nav, Vector3(1.0, 0.8, 1.6), table + Vector3(0, 0.4, 0), Color(0.3, 0.24, 0.16))
+	var radio := RadioStation.new()
+	dyn.add_child(radio)
+	radio.position = table + Vector3(0, 0.8, 0)
+	radio.rotation.y = -PI / 2
+	radio.setup()
+	# Locker to hide in.
+	var locker := c + Vector3(1.9, 0, 1.45)
+	LowPoly.box(nav, Vector3(0.8, 2.0, 0.7), locker + Vector3(0, 1.0, 0), Color(0.3, 0.34, 0.32))
+	_hide("Hide in the locker", locker, Vector3(0.95, 2.1, 0.85), c + Vector3(0.6, 0, 1.3), 1.5)
+	_spot(c + Vector3(-1.2, 0.05, -1.3))
+	_light(c + Vector3(0, 2.1, 0), Color(0.6, 0.8, 1.0), 0.3, 5.0)
+
+	# Antenna tower with a platform 9 m up.
+	var t := ground_v(TOWER)
+	var top := t.y + 9.0
+	for x: float in [-1.2, 1.2]:
+		for z: float in [-1.2, 1.2]:
+			LowPoly.box(nav, Vector3(0.2, 9.0, 0.2), t + Vector3(x, 4.5, z), Color(0.4, 0.38, 0.34))
+	for i in 4:
+		LowPoly.box(nav, Vector3(2.6, 0.1, 0.1), t + Vector3(0, 2.0 + i * 2.0, -1.2), Color(0.4, 0.38, 0.34), false)
+		LowPoly.box(nav, Vector3(2.6, 0.1, 0.1), t + Vector3(0, 2.0 + i * 2.0, 1.2), Color(0.4, 0.38, 0.34), false)
+	LowPoly.box(nav, Vector3(3.2, 0.2, 3.2), Vector3(t.x, top, t.z), Color(0.35, 0.32, 0.28))
+	# Railing: thin bars to look at, an invisible wall to stop falls.
+	var rail := Color(0.45, 0.42, 0.38)
+	for side: Vector3 in [Vector3(0, 0, -1.55), Vector3(0, 0, 1.55), Vector3(-1.55, 0, 0), Vector3(1.55, 0, 0)]:
+		var along_x := side.x == 0.0
+		var base := Vector3(t.x, top, t.z) + side
+		var size := Vector3(3.2, 1.1, 0.1) if along_x else Vector3(0.1, 1.1, 3.2)
+		var wall := StaticBody3D.new()
+		wall.collision_layer = 1
+		wall.position = base + Vector3(0, 0.65, 0)
+		nav.add_child(wall)
+		LowPoly.add_box_collision(wall, size)
+		for y: float in [0.6, 1.15]:
+			LowPoly.box(nav, Vector3(size.x, 0.06, size.z), base + Vector3(0, y, 0), rail, false)
+		for k: float in [-1.5, 0.0, 1.5]:
+			var post := base + (Vector3(k, 0.58, 0) if along_x else Vector3(0, 0.58, k))
+			LowPoly.box(nav, Vector3(0.06, 1.15, 0.06), post, rail, false)
+	LowPoly.mesh(nav, LowPoly.cylinder(0.05, 0.1, 8.0, 5), Color(0.5, 0.5, 0.5), Vector3(t.x + 1.0, top + 4.0, t.z + 1.0))
+	LowPoly.mesh(nav, LowPoly.sphere(0.12, 5, 3), Color(1.0, 0.1, 0.05), Vector3(t.x + 1.0, top + 8.1, t.z + 1.0), Vector3.ZERO, 5.0)
+	# Ladder rungs on the -Z side.
+	for i in 18:
+		LowPoly.box(nav, Vector3(0.8, 0.05, 0.05), t + Vector3(0, 0.4 + i * 0.5, -1.35), Color(0.45, 0.42, 0.38), false)
+	var up := Ladder.new()
+	dyn.add_child(up)
+	up.position = t + Vector3(0, 0, -1.5)
+	up.setup("Climb up the tower", Vector3(t.x, top + 0.15, t.z - 0.4), Vector3(1.0, 2.2, 0.4), Vector3(0, 1.1, 0))
+	var down := Ladder.new()
+	dyn.add_child(down)
+	down.position = Vector3(t.x, top + 0.1, t.z - 1.25)
+	down.setup("Climb down", t + Vector3(0, 0.1, -2.2), Vector3(1.0, 1.4, 0.4), Vector3(0, 0.7, 0))
+	var mount := BoosterMount.new()
+	dyn.add_child(mount)
+	mount.position = Vector3(t.x + 0.6, top + 0.1, t.z + 1.0)
+	mount.setup()
+	_spot(t + Vector3(2.2, 0.05, -2.0))
+
+
+func _build_circle() -> void:
+	var c := ground_v(CIRCLE)
+	for i in 9:
+		var a := TAU * i / 9.0
+		var p := c + Vector3(cos(a), 0, sin(a)) * 7.5
+		LowPoly.box(nav, Vector3(1.0, 2.6, 0.6), p + Vector3(0, 1.2, 0), Color(0.26, 0.26, 0.28), true, -(a + PI / 2))
+	var mono := MonolithStation.new()
+	dyn.add_child(mono)
+	mono.position = c
+	mono.rotation.y = PI / 2
+	mono.setup()
+	LowPoly.bones(nav, c + Vector3(2.5, 0, -2.0), _rng)
+	_spot(c + Vector3(3.5, 0.05, 3.0))
+	_spot(c + Vector3(-3.0, 0.05, -4.0))
+
+
+func _build_lighthouse() -> void:
+	var c := ground_v(LIGHTHOUSE)
+	var to_center := Vector2(-LIGHTHOUSE.x, -LIGHTHOUSE.y).normalized()
+	var gap := posmod(int(round(atan2(to_center.y, to_center.x) / (TAU / 8.0))), 8)
+	var r := 3.2
+	var seg_w := 2.0 * r * tan(PI / 8.0) + 0.15
+	var heights := [9.0, 7.5, 5.0, 8.0, 3.5, 9.0, 6.0, 8.5]
+	for i in 8:
+		var a := TAU * i / 8.0
+		var p := c + Vector3(cos(a), 0, sin(a)) * r
+		if i == gap:
+			LowPoly.box(nav, Vector3(seg_w, 1.0, 0.45), p + Vector3(0, heights[i] - 0.5, 0), Color(0.55, 0.53, 0.5), false, -(a + PI / 2))
+			continue
+		var h: float = heights[i]
+		LowPoly.box(nav, Vector3(seg_w, h, 0.45), p + Vector3(0, h / 2, 0), Color(0.6, 0.58, 0.55).darkened(0.1 * (i % 2)), true, -(a + PI / 2))
+	# Red stripe on the tallest piece and rubble.
+	for i in 6:
+		LowPoly.rock(nav, c + Vector3(_rng.randf_range(-6, 6), 0, _rng.randf_range(-6, 6)), 0.5, _rng, false)
+	var inside := c + Vector3(-to_center.x, 0, -to_center.y) * 1.4
+	_barrel(inside + Vector3(to_center.y, 0, -to_center.x) * 1.2)
+	_spot(c + Vector3(to_center.y, 0.05, -to_center.x) * 1.3)
+	_spot(c + Vector3(0, 0.05, 0))
+	_light(c + Vector3(0, 8.5, 0), Color(0.5, 0.6, 1.0), 0.6, 10.0)
+
+
+func _build_shed() -> void:
+	var c := ground_v(SHED)
+	LowPoly.room(nav, c, 4.0, 4.0, 2.4, "n", Color(0.35, 0.3, 0.24), 1.6, Color(0.22, 0.2, 0.18))
+	_door(c + Vector3(-0.8, 0, -2.0), 0.0, "key")
+	LowPoly.box(nav, Vector3(3.0, 0.08, 0.5), c + Vector3(0, 1.2, 1.6), Color(0.35, 0.25, 0.15), false)
+	_spot(c + Vector3(1.0, 0.05, 1.0), "shed")
+	_spot(c + Vector3(-1.2, 0.05, 0.6), "shed")
+	_barrel(c + Vector3(3.2, 0, -2.2))
+
+
+func _build_bunker() -> void:
+	var c := ground_v(BUNKER)
+	var concrete := Color(0.4, 0.4, 0.38)
+	LowPoly.room(nav, c, 6.0, 5.0, 2.5, "e", concrete, 1.6, Color(0.3, 0.3, 0.29))
+	_door(c + Vector3(3.0, 0, -0.8), -PI / 2, "crowbar", false, Color(0.35, 0.35, 0.33))
+	# Cot and locker.
+	LowPoly.box(nav, Vector3(2.0, 0.4, 0.9), c + Vector3(-1.5, 0.2, -1.8), Color(0.3, 0.32, 0.25))
+	var locker := c + Vector3(-2.5, 0, 1.6)
+	LowPoly.box(nav, Vector3(0.7, 2.0, 0.8), locker + Vector3(0, 1.0, 0), Color(0.28, 0.32, 0.3))
+	_hide("Hide in the locker", locker, Vector3(0.85, 2.1, 0.95), c + Vector3(-1.4, 0, 1.6), 1.5)
+	_spot(c + Vector3(1.5, 0.05, 1.5), "bunker")
+	_spot(c + Vector3(-1.5, 0.45, -1.8), "bunker")
+	LowPoly.skull_post(nav, c + Vector3(4.2, 0, 2.0))
+
+
+func _build_crates() -> void:
+	for p: Vector2 in [Vector2(15, -25), Vector2(-15, 26), Vector2(48, -6)]:
+		var crate := Crate.new()
+		nav.add_child(crate)
+		crate.position = ground_v(p)
+		crate.rotation.y = _rng.randf() * TAU
+		crate.setup()
+		_gated_spots.append({"pos": crate.position, "tag": "crate", "crate": crate})
+
+
+func _build_props() -> void:
+	for p: Vector2 in [Vector2(20, -40), Vector2(-44, -12), Vector2(8, 44), Vector2(-12, -22), Vector2(22, 6)]:
+		_spot(ground_v(p) + Vector3(0, 0.05, 0))
+	var placed := 0
+	var tries := 0
+	while placed < 75 and tries < 2000:
+		tries += 1
+		var p := Vector2(_rng.randf_range(-62, 62), _rng.randf_range(-62, 62))
+		var h := height_at(p.x, p.y)
+		if h < 0.4 or _near_landmark(p, 4.0):
+			continue
+		LowPoly.palm(nav, Vector3(p.x, h - 0.1, p.y), _rng)
+		placed += 1
+	placed = 0
+	tries = 0
+	while placed < 45 and tries < 2000:
+		tries += 1
+		var p := Vector2(_rng.randf_range(-66, 66), _rng.randf_range(-66, 66))
+		var h := height_at(p.x, p.y)
+		if h < -0.5 or _near_landmark(p, 3.0):
+			continue
+		LowPoly.rock(nav, Vector3(p.x, h, p.y), _rng.randf_range(0.5, 1.6), _rng, true)
+		placed += 1
+	# Skull posts mark the Hermit's paths.
+	for p: Vector2 in [Vector2(12, 4), Vector2(-14, 6), Vector2(4, -22), Vector2(22, 26), Vector2(-24, 24)]:
+		LowPoly.skull_post(nav, ground_v(p))
+
+
+func _near_landmark(p: Vector2, extra: float) -> bool:
+	for zone in _flat_zones:
+		if p.distance_to(zone[0]) < zone[1] + extra:
+			return true
+	if absf(p.x) < 6.0 and p.y < -8.0:
+		return true  # keep the path to the dock clear
+	if p.distance_to(HUT + Vector2(3.5, 8.0)) < 5.0:
+		return true
+	return false
+
+
+func _build_wild_hides() -> void:
+	var placed := 0
+	var tries := 0
+	while placed < 9 and tries < 500:
+		tries += 1
+		var p := Vector2(_rng.randf_range(-50, 50), _rng.randf_range(-50, 50))
+		var h := height_at(p.x, p.y)
+		if h < 0.8 or _near_landmark(p, 2.0):
+			continue
+		var pos := Vector3(p.x, h, p.y)
+		LowPoly.bush(nav, pos, _rng)
+		var dir := Vector3(-p.x, 0, -p.y).normalized()
+		var exit_pt := pos + dir * 1.6
+		exit_pt.y = height_at(exit_pt.x, exit_pt.z) + 0.05
+		_hide("Hide in the bushes", pos, Vector3(2.0, 1.4, 2.0), exit_pt, 0.75)
+		placed += 1
+
+
+func _build_traps() -> void:
+	var targets := [RADIO, CIRCLE, LIGHTHOUSE, SHED, BUNKER, Vector2(0, dock_start_z), Vector2(-20, -10), Vector2(25, -20)]
+	for i in targets.size():
+		var to: Vector2 = targets[i]
+		var t := _rng.randf_range(0.4, 0.7)
+		var p := HUT.lerp(to, t)
+		var dir := (to - HUT).normalized()
+		var perp := Vector2(-dir.y, dir.x)
+		p += perp * _rng.randf_range(-2.5, 2.5)
+		add_trap(Vector3(p.x, height_at(p.x, p.y), p.y), "cans" if i % 2 == 0 else "twigs", perp)
+
+
+func add_trap(pos: Vector3, kind: String, across := Vector2.RIGHT) -> void:
+	var trap := NoiseTrap.new()
+	dyn.add_child(trap)
+	trap.position = pos
+	trap.rotation.y = atan2(-across.y, across.x)
+	trap.setup(kind, _rng)
+
+
+## After catching the player the Hermit sets a new trap near where they were busy.
+func add_learned_trap(near: Vector3) -> void:
+	var a := randf() * TAU
+	var p := Vector2(near.x, near.z) + Vector2(cos(a), sin(a)) * randf_range(2.5, 4.0)
+	add_trap(Vector3(p.x, height_at(p.x, p.y), p.y), "cans" if randf() < 0.5 else "twigs", Vector2(cos(a), sin(a)))
+
+
+func _build_waypoints() -> void:
+	var pts := [
+		HUT + Vector2(0, 6), HUT + Vector2(-6, -5), HUT + Vector2(6, -5),
+		Vector2(0, dock_start_z + 4.0), Vector2(1.0, dock_start_z - 6.0),
+		RADIO + Vector2(-5, 0), TOWER + Vector2(0, -3.5),
+		CIRCLE + Vector2(5, 0), CIRCLE + Vector2(0, -4),
+		LIGHTHOUSE + Vector2(5, -4), SHED + Vector2(-2, -4), BUNKER + Vector2(5, 0),
+		Vector2(20, -20), Vector2(-20, -12), Vector2(-15, 25), Vector2(15, 25), Vector2(45, -4), Vector2(-48, -10),
+	]
+	for p: Vector2 in pts:
+		waypoints.append(ground_v(p) + Vector3(0, 0.1, 0))
+	hermit_spawn = ground_v(CIRCLE + Vector2(6, 0)) + Vector3(0, 0.2, 0)
+
+
+## A waypoint far from the player, used when a new day starts.
+func far_waypoint(from: Vector3) -> Vector3:
+	var far: Array[Vector3] = []
+	for w in waypoints:
+		if w.distance_to(from) > 35.0:
+			far.append(w)
+	if far.is_empty():
+		return hermit_spawn
+	return far[randi() % far.size()]
+
+
+# --- items -------------------------------------------------------------------
+
+func _shuffle(arr: Array) -> void:
+	for i in range(arr.size() - 1, 0, -1):
+		var j := _item_rng.randi_range(0, i)
+		var tmp = arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp
+
+
+func _place_items() -> void:
+	var open := _open_spots.duplicate()
+	_shuffle(open)
+	# Key and crowbar always lie in the open, so every run can be finished.
+	_put("key", open.pop_back())
+	_put("crowbar", open.pop_back())
+	var rest: Array = open + _gated_spots
+	_shuffle(rest)
+	var items := ["planks", "hammer", "fuel", "battery", "wire", "booster", "crystal", "crystal", "crystal", "flaregun", "flaregun"]
+	for id in items:
+		_put(id, rest.pop_back())
+
+
+func _put(id: String, spot: Dictionary) -> void:
+	if spot.crate:
+		(spot.crate as Crate).contents = id
+	else:
+		spawn_pickup(id, spot.pos)
+
+
+func spawn_pickup(id: String, pos: Vector3) -> Pickup:
+	var p := Pickup.new()
+	dyn.add_child(p)
+	p.position = pos
+	p.rotation.y = randf() * TAU
+	p.setup(id)
+	return p
+
+
+## Counts items lying around plus items inside crates (used by tests).
+func count_items(id: String) -> int:
+	var n := 0
+	for c in dyn.get_children():
+		if c is Pickup and c.item_id == id and not c.is_queued_for_deletion():
+			n += 1
+	for c in nav.get_children():
+		if c is Crate and c.contents == id:
+			n += 1
+	return n
+
+
+# --- navigation ------------------------------------------------------------
+
+func _bake_navigation() -> void:
+	var nm := NavigationMesh.new()
+	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nm.geometry_collision_mask = 1
+	nm.cell_size = 0.4
+	nm.cell_height = 0.25
+	nm.agent_height = 2.0
+	nm.agent_radius = 0.4
+	nm.agent_max_climb = 0.5
+	nm.agent_max_slope = 40.0
+	nm.filter_baking_aabb = AABB(Vector3(-72, -1.0, -72), Vector3(144, 30, 144))
+	# Must match the map (also set in project.godot under [navigation]).
+	var map := get_world_3d().navigation_map
+	NavigationServer3D.map_set_cell_size(map, nm.cell_size)
+	NavigationServer3D.map_set_cell_height(map, nm.cell_height)
+	nav.navigation_mesh = nm
+	nav.bake_navigation_mesh(false)

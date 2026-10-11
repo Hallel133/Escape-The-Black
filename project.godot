@@ -1,0 +1,48 @@
+; Engine configuration file.
+; Input actions are registered at runtime in res://scripts/autoload/game_state.gd
+; so they stay readable and easy to rebind.
+
+config_version=5
+
+[application]
+
+config/name="Escape The Black"
+config/description="Low-poly island survival horror. Fix the boat, call for help, or summon something else - before the Hermit finds you."
+run/main_scene="res://scenes/menu.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+
+GameState="*res://scripts/autoload/game_state.gd"
+NoiseBus="*res://scripts/autoload/noise_bus.gd"
+Sfx="*res://scripts/autoload/sfx.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[layer_names]
+
+3d_physics/layer_1="world"
+3d_physics/layer_2="player"
+3d_physics/layer_3="hermit"
+3d_physics/layer_4="interactable"
+3d_physics/layer_5="door"
+
+[navigation]
+
+3d/default_cell_size=0.4
+3d/default_cell_height=0.25
+3d/merge_rasterizer_cell_scale=0.001
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=1
