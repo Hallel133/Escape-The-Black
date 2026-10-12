@@ -1,11 +1,13 @@
 class_name IntroCutscene
 extends Node3D
-## Opening cutscene (about 30 s, any key or tap skips):
+## Opening cutscene (about 40 s, any key or tap skips), with a narrator:
 ##   1. a broken boat drifts towards the island in a storm
 ##   2. it slams onto the beach
 ##   3. first person: you wake up in the wreck and sit up
 ##   4. you find a flashlight and switch it on
-##   5. you climb out and face the jungle; the game begins by the wreck
+##   5. you climb out and look back at the boat: holed hull, dry motor.
+##      This same boat is the one you repair (escape #1).
+##   6. you face the jungle; the game begins by the wreck
 
 signal finished
 
@@ -21,6 +23,11 @@ var _torch: Node3D
 var _torch_light: SpotLight3D
 var _follow := false
 var _tweens: Array[Tween] = []
+var _clock := 0.0
+
+## Where the hull is holed and where the motor hangs (wreck space, bow = +Z).
+const HOLE := Vector3(-0.65, 0.8, 0.2)
+const MOTOR := Vector3(0.0, 0.9, -2.8)
 
 
 func setup(game: Node3D) -> void:
@@ -39,7 +46,7 @@ func play() -> void:
 	hud.set_cinematic(true)
 	player.set_flashlight(false)
 	island.wreck.visible = false
-	hud.subtitle("Press any key to skip", 2.5)
+	hud.subtitle("Press any key to skip", 1.4)
 
 	await _shot_drift()
 	if not skipped:
@@ -74,13 +81,14 @@ func _shot_drift() -> void:
 	_follow = true
 	hud.fade(0.0, 2.0)
 	var tw := _tween()
-	tw.tween_property(_drift, "global_position", end, 9.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	_lightning(1.6)
-	_lightning(6.2)
-	hud.subtitle("The storm broke the mast three nights ago.", 4.0)
-	await _wait(4.5)
-	hud.subtitle("The sea finally gave up on you.", 4.0)
-	await _wait(4.6)
+	tw.tween_property(_drift, "global_position", end, 10.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_lightning(1.0)
+	_lightning(6.4)
+	var t0 := _clock
+	await _wait(1.5)
+	await _line("intro_storm", 0.6)
+	await _line("intro_sea", 0.5)
+	await _wait(10.0 - (_clock - t0))
 	_follow = false
 
 
@@ -118,8 +126,7 @@ func _shot_wake() -> void:
 	await hud.fade(0.3, 0.8)
 	await hud.fade(0.85, 0.25)
 	await hud.fade(0.0, 1.0)
-	hud.subtitle("...still alive.", 3.0)
-	await _wait(1.5)
+	await _line("intro_alive", 0.2)
 	# Sit up and look at the island.
 	var tw := _tween().set_parallel(true)
 	tw.tween_property(cam, "rotation:x", deg_to_rad(-4), 2.6).set_trans(Tween.TRANS_SINE)
@@ -131,8 +138,8 @@ func _shot_wake() -> void:
 	look.tween_property(cam, "rotation:y", yaw - 0.35, 2.2).set_trans(Tween.TRANS_SINE)
 	await _wait(1.8)
 	Sfx.play("hum", -16.0, 0.85)
-	hud.subtitle("Someone is humming in the trees.", 3.5)
-	await _wait(2.4)
+	await _wait(0.6)
+	await _line("intro_hum", 0.2)
 
 
 func _shot_flashlight() -> void:
@@ -147,7 +154,7 @@ func _shot_flashlight() -> void:
 	down.tween_property(cam, "rotation:x", deg_to_rad(-55), 1.2).set_trans(Tween.TRANS_SINE)
 	down.tween_property(cam, "rotation:y", cam.rotation.y + 0.25, 1.2).set_trans(Tween.TRANS_SINE)
 	await _wait(1.6)
-	hud.subtitle("A flashlight.", 2.0)
+	_line("intro_torch")
 	# Bring it up into your hand.
 	var hand := cam.global_transform * Vector3(0.22, -0.2, -0.5)
 	var pick := _tween().set_parallel(true)
@@ -182,15 +189,29 @@ func _shot_step_out() -> void:
 	for i in 5:
 		await _wait(0.55)
 		Sfx.play("step", -10.0, randf_range(0.9, 1.1))
-	await _wait(0.4)
-	hud.show_card("ESCAPE THE BLACK", "Day 1. Find a way off this island before he finds you.")
-	await _wait(3.2)
+	await _wait(0.3)
+	# Turn back: the flashlight finds the hole in the hull and the dry motor.
+	var hole := island.wreck_point(HOLE)
+	var turn := _tween()
+	turn.tween_property(cam, "rotation", _look_rot(cam.global_position, hole), 1.4).set_trans(Tween.TRANS_SINE)
+	await _wait(1.5)
+	var motor := _tween()
+	motor.tween_property(cam, "rotation", _look_rot(cam.global_position, island.wreck_point(MOTOR)), 2.6).set_trans(Tween.TRANS_SINE).set_delay(2.0)
+	await _line("intro_boat", 0.3)
+	# And face the jungle.
+	var back := _tween()
+	back.tween_property(cam, "rotation", Vector3(deg_to_rad(-2), _near_angle(cam.rotation.y, island.wreck_spawn_yaw), 0), 1.6).set_trans(Tween.TRANS_SINE)
+	await _wait(1.4)
+	hud.show_card("ESCAPE THE BLACK", "Day 1. Find a way off this island before he finds you.", true)
+	await _line("intro_title", 0.6)
+	await _wait(0.6)
 	hud.hide_card()
 
 
 # --- helpers -----------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_clock += delta
 	if _drift and is_instance_valid(_drift):
 		var t := Time.get_ticks_msec() / 1000.0
 		var basis := island.wreck.global_basis
@@ -228,10 +249,37 @@ func _wait(seconds: float) -> void:
 		t += get_process_delta_time()
 
 
+## Narrator: plays a voice line with its subtitle and waits until it ends.
+## Without the audio file the subtitle stays up for a reading-speed time.
+func _line(id: String, pause := 0.0) -> void:
+	if skipped:
+		return
+	var text := Sfx.voice_text(id)
+	var length := Sfx.voice(id)
+	if length <= 0.0:
+		length = maxf(1.6, text.length() * 0.065)
+	hud.subtitle(text, length + 0.4)
+	await _wait(length + pause)
+
+
+## Camera rotation that looks from `from` at `target`, turning the short way.
+func _look_rot(from: Vector3, target: Vector3) -> Vector3:
+	var d := target - from
+	var yaw := atan2(-d.x, -d.z)
+	var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+	return Vector3(pitch, _near_angle(cam.rotation.y, yaw), 0)
+
+
+func _near_angle(from: float, to: float) -> float:
+	return from + wrapf(to - from, -PI, PI)
+
+
 func _finish() -> void:
 	if _done:
 		return
 	_done = true
+	if skipped:
+		Sfx.stop_voice()
 	for tw in _tweens:
 		if tw.is_valid():
 			tw.kill()

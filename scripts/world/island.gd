@@ -4,10 +4,11 @@ extends Node3D
 ## hiding spots, noise traps, and the navigation mesh the Caveman walks on.
 ##
 ## North is -Z. Layout (top view):
-##        dock + boat (N)
-##   bunker          .
+##                 dock (N)
+##   bunker
 ##  stone circle   HUT (0,0)   radio hill + tower (E)
 ##     lighthouse          shed (SE)
+##              wreck = the boat (S beach)
 
 const EXTENT := 100.0
 const STEP := 2.0
@@ -31,6 +32,23 @@ var waypoints: Array[Vector3] = []
 var dock_start_z := -55.0
 ## The wrecked boat on the south beach, where day 1 starts.
 var wreck: Node3D
+## The same wreck as an escape station (patch, nail, fuel, start).
+var boat_station: BoatStation
+## The Caveman's campfire by his hut.
+var campfire_pos := Vector3.ZERO
+var campfire: Campfire
+## How far from the centre the player may walk (the sea beyond).
+const PLAY_RADIUS := 64.0
+## Piers that stick out past PLAY_RADIUS and are still walkable (x, z rects).
+var _walk_out: Array[Rect2] = []
+## Escape #4 (west beach) and where its bamboo grows.
+var raft_station: RaftStation
+var bamboo_stand: BambooStand
+## Escape #5, inside the lighthouse ruin.
+var beacon_station: BeaconStation
+## The radio tower's ladder (bottom and top ends).
+var ladder_up: Ladder
+var ladder_down: Ladder
 var wreck_spawn := Vector3.ZERO
 var wreck_spawn_yaw := 0.0
 var fate_tree: FateTree
@@ -47,6 +65,7 @@ var _flat_zones: Array = []  # [Vector2 center, float radius, float height]
 var _rng := RandomNumberGenerator.new()  # layout (fixed)
 var _item_rng := RandomNumberGenerator.new()  # item placement (per run)
 var _open_spots: Array = []  # {pos, tag, crate}
+var _extra_waypoints: Array[Vector3] = []
 var _gated_spots: Array = []
 
 
@@ -83,6 +102,8 @@ func build(run_seed: int) -> void:
 	_build_crates()
 	_build_wreck()
 	_build_fate_tree()
+	_build_raft_site()
+	_build_bamboo_grove()
 	_build_props()
 	_build_wild_hides()
 	_build_traps()
@@ -90,6 +111,7 @@ func build(run_seed: int) -> void:
 	_place_items()
 	_build_locations()
 	_bake_navigation()
+	spawn_food(run_seed)
 
 
 # --- terrain ---------------------------------------------------------------
@@ -279,14 +301,6 @@ func _solid(pos: Vector3, size: Vector3, yaw := 0.0) -> void:
 	LowPoly.add_box_collision(body, size, Vector3(0, size.y / 2, 0))
 
 
-class Flicker extends OmniLight3D:
-	var base := 1.0
-	var _t := randf() * 10.0
-
-	func _process(delta: float) -> void:
-		_t += delta
-		light_energy = base * (0.8 + 0.12 * sin(_t * 13.0) + 0.08 * sin(_t * 31.0 + 1.3))
-
 func _door(hinge: Vector3, yaw: float, lock := "", consume := true, color := Color(0.3, 0.21, 0.13)) -> Door:
 	var d := Door.new()
 	dyn.add_child(d)
@@ -302,6 +316,22 @@ func _hide(lbl: String, pos: Vector3, size: Vector3, exit_pt: Vector3, cam_h: fl
 	h.position = pos
 	h.setup(lbl, size, Vector3(0, size.y / 2, 0), pos, exit_pt, cam_h)
 	return h
+
+
+## True where the player is allowed to stand (inside the island's edge, or on a pier).
+func in_bounds(p: Vector3) -> bool:
+	var v := Vector2(p.x, p.z)
+	if v.length() <= PLAY_RADIUS:
+		return true
+	for r in _walk_out:
+		if r.has_point(v):
+			return true
+	return false
+
+
+## Every place an item can spawn (for tests and debug).
+func all_spots() -> Array:
+	return _open_spots + _gated_spots
 
 
 func _spot(pos: Vector3, tag := "open") -> void:
@@ -322,11 +352,20 @@ func _light(pos: Vector3, color: Color, energy: float, rng: float) -> OmniLight3
 	return l
 
 
+## Walls with a doorway: a Blender cabin model with invisible colliders,
+## or plain code-built walls if the model is missing.
+func _cabin(model: String, c: Vector3, w: float, d: float, h: float, door: String, wall_mat: Material, roof_mat: Material) -> void:
+	var show := not Assets.has_model(model)
+	LowPoly.room(nav, c, w, d, h, door, Color.WHITE, 1.6, Color.WHITE, wall_mat, roof_mat, show)
+	if not show:
+		_model(model, c - Vector3(0, 0.02, 0), 0.0)
+
+
 func _build_hut() -> void:
 	var c := ground_v(HUT)
 	var wood := _tex("planks", 0.6)
 	var dark_wood := _tex("planks", 0.6, Color(0.6, 0.55, 0.5))
-	LowPoly.room(nav, c, 7.0, 6.0, 2.6, "s", Color.WHITE, 1.6, Color.WHITE, wood, _tex("thatch", 0.5))
+	_cabin("cabin_hut", c, 7.0, 6.0, 2.6, "s", wood, _tex("thatch", 0.5))
 	_door(c + Vector3(-0.8, 0, 3.0), 0.0)
 	# Floor boards (visual).
 	LowPoly.box(nav, Vector3(6.8, 0.05, 5.8), c + Vector3(0, 0.02, 0), Color.WHITE, false, 0.0, 1, dark_wood)
@@ -352,13 +391,12 @@ func _build_hut() -> void:
 	_light(c + Vector3(0, 2.0, 0), Color(1.0, 0.6, 0.3), 0.7, 6.0)
 	# Campfire and the Caveman's leftovers.
 	var fire := ground_v(HUT + Vector2(3.5, 8.0))
-	_model("campfire", fire)
-	var fl := Flicker.new()
-	fl.light_color = Color(1.0, 0.42, 0.15)
-	fl.base = 1.8
-	fl.omni_range = 10.0
-	fl.position = fire + Vector3(0, 0.9, 0)
-	nav.add_child(fl)
+	campfire_pos = fire
+	campfire = Campfire.new()
+	nav.add_child(campfire)
+	campfire.position = fire
+	campfire.setup()
+	_solid(fire, Vector3(1.4, 0.5, 1.4))
 	_model("bones", fire + Vector3(-1.8, 0, 1.0), 0.6)
 	_model("bones", c + Vector3(-3.0, 0, 4.5), 2.1)
 	for x: float in [-2.2, 2.2]:
@@ -380,13 +418,12 @@ func _build_dock() -> void:
 	var mid := Vector3(0, 0.65, dock_start_z + 1.0 - deck_len / 2.0)
 	var wood := _tex("planks", 0.7, Color(0.75, 0.72, 0.68))
 	LowPoly.box(nav, Vector3(2.4, 0.3, deck_len), mid, Color.WHITE, true, 0.0, 1, wood)
+	# The pier reaches past the island's edge: let the player walk all of it.
+	_walk_out.append(Rect2(mid.x - 1.6, mid.z - deck_len / 2.0 - 0.6, 3.2, deck_len + 1.2))
 	for i in 6:
 		for x: float in [-1.1, 1.1]:
 			LowPoly.mesh(nav, LowPoly.cylinder(0.13, 0.15, 2.6, 10), Color.WHITE, Vector3(x, -0.55, dock_start_z - i * 3.0), Vector3.ZERO, 0.0, _tex("bark", 0.8, Color(0.6, 0.55, 0.5)))
-	var boat := BoatStation.new()
-	dyn.add_child(boat)
-	boat.position = Vector3(2.3, 0.05, dock_start_z - 11.0)
-	boat.setup()
+	# An old mooring post and a coil of rope: the boat that was here is long gone.
 	_spot(Vector3(-0.4, 0.82, dock_start_z - 14.0))
 	_spot(ground(-6.0, dock_start_z + 5.0))
 	# Barrel on the beach.
@@ -404,7 +441,7 @@ func _barrel(pos: Vector3) -> void:
 
 func _build_radio_hill() -> void:
 	var c := ground_v(RADIO)
-	LowPoly.room(nav, c, 5.0, 4.0, 2.4, "w", Color.WHITE, 1.6, Color.WHITE, _tex("planks", 0.6, Color(0.7, 0.72, 0.7)), _tex("rust_metal", 0.5, Color.WHITE, 0.6, 0.4))
+	_cabin("cabin_shack", c, 5.0, 4.0, 2.4, "w", _tex("planks", 0.6, Color(0.7, 0.72, 0.7)), _tex("rust_metal", 0.5, Color.WHITE, 0.6, 0.4))
 	_door(c + Vector3(-2.5, 0, -0.8), -PI / 2)
 	# Radio table.
 	var table := c + Vector3(1.6, 0, 0)
@@ -435,34 +472,71 @@ func _build_radio_hill() -> void:
 		LowPoly.box(nav, Vector3(0.1, 0.1, 2.6), t + Vector3(1.2, 1.0 + i * 2.0, 0), Color.WHITE, false, 0.0, 1, metal)
 	LowPoly.box(nav, Vector3(3.2, 0.2, 3.2), Vector3(t.x, top, t.z), Color.WHITE, true, 0.0, 1, _tex("planks", 0.7))
 	# Railing: thin bars to look at, an invisible wall to stop falls.
+	# The -Z side (above the ladder) has a gap in the middle to climb through.
 	var rail := Color(0.45, 0.42, 0.38)
-	for side: Vector3 in [Vector3(0, 0, -1.55), Vector3(0, 0, 1.55), Vector3(-1.55, 0, 0), Vector3(1.55, 0, 0)]:
-		var along_x := side.x == 0.0
-		var base := Vector3(t.x, top, t.z) + side
-		var size := Vector3(3.2, 1.1, 0.1) if along_x else Vector3(0.1, 1.1, 3.2)
+	var gap := 0.55
+	var deck := Vector3(t.x, top, t.z)
+	var runs := [
+		[Vector3(0, 0, 1.55), Vector3(1, 0, 0), -1.6, 1.6],
+		[Vector3(-1.55, 0, 0), Vector3(0, 0, 1), -1.6, 1.6],
+		[Vector3(1.55, 0, 0), Vector3(0, 0, 1), -1.6, 1.6],
+		[Vector3(0, 0, -1.55), Vector3(1, 0, 0), -1.6, -gap],
+		[Vector3(0, 0, -1.55), Vector3(1, 0, 0), gap, 1.6],
+	]
+	for r: Array in runs:
+		var along: Vector3 = r[1]
+		var a: float = r[2]
+		var b: float = r[3]
+		var mid: Vector3 = deck + r[0] + along * (a + b) * 0.5
+		var length := b - a
+		var size := along * length + Vector3(0.1, 1.1, 0.1) - along * 0.1
 		var wall := StaticBody3D.new()
 		wall.collision_layer = 1
-		wall.position = base + Vector3(0, 0.65, 0)
+		wall.position = mid + Vector3(0, 0.65, 0)
 		nav.add_child(wall)
 		LowPoly.add_box_collision(wall, size)
 		for y: float in [0.6, 1.15]:
-			LowPoly.box(nav, Vector3(size.x, 0.06, size.z), base + Vector3(0, y, 0), rail, false)
-		for k: float in [-1.5, 0.0, 1.5]:
-			var post := base + (Vector3(k, 0.58, 0) if along_x else Vector3(0, 0.58, k))
-			LowPoly.box(nav, Vector3(0.06, 1.15, 0.06), post, rail, false, 0.0, 1, metal)
+			LowPoly.box(nav, Vector3(size.x, 0.06, size.z), mid + Vector3(0, y, 0), rail, false)
+		for k: float in [a, (a + b) * 0.5, b]:
+			LowPoly.box(nav, Vector3(0.06, 1.15, 0.06), deck + r[0] + along * k + Vector3(0, 0.58, 0), rail, false, 0.0, 1, metal)
 	LowPoly.mesh(nav, LowPoly.cylinder(0.05, 0.1, 8.0, 8), Color.WHITE, Vector3(t.x + 1.0, top + 4.0, t.z + 1.0), Vector3.ZERO, 0.0, metal)
 	LowPoly.mesh(nav, LowPoly.sphere(0.12, 5, 3), Color(1.0, 0.1, 0.05), Vector3(t.x + 1.0, top + 8.1, t.z + 1.0), Vector3.ZERO, 5.0)
-	# Ladder rungs on the -Z side.
-	for i in 18:
-		LowPoly.box(nav, Vector3(0.8, 0.05, 0.05), t + Vector3(0, 0.4 + i * 0.5, -1.35), Color.WHITE, false, 0.0, 1, metal)
+	# Ladder on the -Z side: two stiles from concrete footings up past the deck
+	# (hand holds), rungs every 0.3 m, and stand-off brackets bolted to the
+	# tower's cross bars every 2 m so it doesn't just hang in the air.
+	var lz := -1.78
+	var stile_h := top - t.y + 1.15
+	for x: float in [-0.3, 0.3]:
+		LowPoly.box(nav, Vector3(0.07, stile_h, 0.07), t + Vector3(x, stile_h * 0.5, lz), Color.WHITE, false, 0.0, 1, metal)
+		LowPoly.box(nav, Vector3(0.28, 0.25, 0.28), t + Vector3(x, 0.05, lz), Color(0.55, 0.55, 0.52), false, 0.0, 1, _tex("concrete", 0.6))
+		for i in 4:
+			var y := 2.0 + i * 2.0
+			LowPoly.box(nav, Vector3(0.06, 0.06, absf(lz) - 1.2 + 0.06), t + Vector3(x, y, (lz - 1.2) * 0.5), Color.WHITE, false, 0.0, 1, metal)
+		# Diagonal brace from the stile down to the tower leg's foot.
+		var foot := t + Vector3(signf(x) * 1.2, 0.1, -1.2)
+		var at := t + Vector3(x, 2.6, lz)
+		var brace := LowPoly.box(nav, Vector3(0.05, 0.05, foot.distance_to(at)), (foot + at) * 0.5, Color.WHITE, false, 0.0, 1, metal)
+		brace.basis = Basis.looking_at(at - foot)
+	var rungs := int((top - t.y - 0.1) / 0.3)
+	for i in rungs:
+		LowPoly.box(nav, Vector3(0.6, 0.04, 0.04), t + Vector3(0, 0.3 + i * 0.3, lz), Color.WHITE, false, 0.0, 1, metal)
+	# Climbing path (feet positions): stand at the foot, climb, step through
+	# the gap in the railing onto the deck. Down is the same path reversed.
+	var foot_pt := t + Vector3(0, 0.1, lz - 0.45)
+	var base_pt := t + Vector3(0, 0.15, lz - 0.38)
+	var high_pt := Vector3(t.x, top - 1.05, t.z + lz - 0.38)
+	var lip_pt := Vector3(t.x, top + 0.15, t.z + lz - 0.3)
+	var deck_pt := Vector3(t.x, top + 0.15, t.z - 0.7)
 	var up := Ladder.new()
 	dyn.add_child(up)
-	up.position = t + Vector3(0, 0, -1.5)
-	up.setup("Climb up the tower", Vector3(t.x, top + 0.15, t.z - 0.4), Vector3(1.0, 2.2, 0.4), Vector3(0, 1.1, 0))
+	up.position = t + Vector3(0, 0, lz - 0.1)
+	up.setup("Climb up the tower", [base_pt, high_pt, lip_pt, deck_pt] as Array[Vector3], PI, Vector3(1.0, 2.2, 0.5), Vector3(0, 1.1, 0))
 	var down := Ladder.new()
 	dyn.add_child(down)
-	down.position = Vector3(t.x, top + 0.1, t.z - 1.25)
-	down.setup("Climb down", t + Vector3(0, 0.1, -2.2), Vector3(1.0, 1.4, 0.4), Vector3(0, 0.7, 0))
+	down.position = Vector3(t.x, top + 0.1, t.z - 1.4)
+	down.setup("Climb down", [lip_pt, high_pt, base_pt, foot_pt] as Array[Vector3], PI, Vector3(1.0, 1.4, 0.4), Vector3(0, 0.7, 0))
+	ladder_up = up
+	ladder_down = down
 	var mount := BoosterMount.new()
 	dyn.add_child(mount)
 	mount.position = Vector3(t.x + 0.6, top + 0.1, t.z + 1.0)
@@ -513,13 +587,19 @@ func _build_lighthouse() -> void:
 	var inside := c + Vector3(-to_center.x, 0, -to_center.y) * 1.4
 	_barrel(inside + Vector3(to_center.y, 0, -to_center.x) * 1.2)
 	_spot(c + Vector3(to_center.y, 0.05, -to_center.x) * 1.3)
-	_spot(c + Vector3(0, 0.05, 0))
+	_spot(c + Vector3(to_center.x, 0, to_center.y) * 6.0 + Vector3(0, 0.05, 0))
 	_light(c + Vector3(0, 8.5, 0), Color(0.5, 0.6, 1.0), 0.6, 10.0)
+	# The old lamp, fallen to the floor of the ruin: escape #5.
+	beacon_station = BeaconStation.new()
+	dyn.add_child(beacon_station)
+	beacon_station.position = c
+	beacon_station.setup()
+	_solid(c, Vector3(1.7, 1.0, 1.7))
 
 
 func _build_shed() -> void:
 	var c := ground_v(SHED)
-	LowPoly.room(nav, c, 4.0, 4.0, 2.4, "n", Color.WHITE, 1.6, Color.WHITE, _tex("planks", 0.6, Color(0.8, 0.75, 0.7)), _tex("rust_metal", 0.5, Color.WHITE, 0.6, 0.4))
+	_cabin("cabin_shed", c, 4.0, 4.0, 2.4, "n", _tex("planks", 0.6, Color(0.8, 0.75, 0.7)), _tex("rust_metal", 0.5, Color.WHITE, 0.6, 0.4))
 	_door(c + Vector3(-0.8, 0, -2.0), 0.0, "key")
 	LowPoly.box(nav, Vector3(3.0, 0.08, 0.5), c + Vector3(0, 1.2, 1.6), Color.WHITE, false, 0.0, 1, _tex("planks", 0.7))
 	_spot(c + Vector3(1.0, 0.05, 1.0), "shed")
@@ -553,8 +633,12 @@ func _build_crates() -> void:
 
 
 func _build_props() -> void:
-	for p: Vector2 in [Vector2(20, -40), Vector2(-44, -12), Vector2(8, 44), Vector2(-12, -22), Vector2(22, 6)]:
+	for p: Vector2 in [Vector2(20, -40), Vector2(-44, -12), Vector2(8, 44), Vector2(-12, -22), Vector2(22, 6),
+			Vector2(-8, 18), Vector2(34, -12), Vector2(-30, -44), Vector2(16, 30), Vector2(-50, 24), Vector2(44, 36)]:
+		if near_landmark(p, 0.0, false) or height_at(p.x, p.y) < 0.5 or not in_bounds(ground_v(p)):
+			continue
 		_spot(ground_v(p) + Vector3(0, 0.05, 0))
+		_clear_zones.append([p, 1.5])
 	# Skull posts mark the Caveman's paths.
 	for p: Vector2 in [Vector2(12, 4), Vector2(-14, 6), Vector2(4, -22), Vector2(22, 26), Vector2(-24, 24)]:
 		_model("skull_post", ground_v(p), _rng.randf() * TAU)
@@ -592,15 +676,18 @@ func _build_wreck() -> void:
 		z += 0.5
 	var pos := Vector3(x, maxf(height_at(x, z), 0.0) - 0.1, z)
 	var yaw := PI + 0.35  # bow up the beach, towards the jungle
-	wreck = _model("boat_wreck", pos, yaw, 1.0, dyn)
-	if wreck == null:
-		wreck = Node3D.new()
-		dyn.add_child(wreck)
-		wreck.position = pos
+	# The boat you washed up in is the one you repair (escape #1).
+	boat_station = BoatStation.new()
+	dyn.add_child(boat_station)
+	boat_station.position = pos
+	boat_station.rotation.y = yaw
+	boat_station.setup()
+	wreck = boat_station
 	_solid(pos, Vector3(1.9, 1.0, 5.0), yaw)
 	_clear_zones.append([Vector2(pos.x, pos.z), 7.0])
-	var stand := Vector2(x - 2.3, z - 3.0)
-	wreck_spawn = ground_v(stand) + Vector3(0, 0.1, 0)
+	# Stand beside the holed side of the hull, just ahead of the bow.
+	var stand := Transform3D(Basis(Vector3.UP, yaw), pos) * Vector3(-2.3, 0, 2.8)
+	wreck_spawn = ground(stand.x, stand.z) + Vector3(0, 0.1, 0)
 	wreck_spawn_yaw = 0.15
 	_spot(ground(x + 2.5, z - 2.0) + Vector3(0, 0.05, 0))
 
@@ -608,6 +695,58 @@ func _build_wreck() -> void:
 ## World position of a point given in the wreck's own space (bow = +Z).
 func wreck_point(local: Vector3) -> Vector3:
 	return wreck.global_transform * local
+
+
+# --- the raft (escape #4) and the bamboo grove ----------------------------------
+
+func _build_raft_site() -> void:
+	# West beach: walk out from the stone circle until the sand meets the sea.
+	var dir := Vector2(-1.0, -0.35).normalized()
+	var p := CIRCLE + Vector2(0, -14)
+	while p.length() < PLAY_RADIUS - 2.0 and height_at(p.x, p.y) > 0.6:
+		p += dir * 0.5
+	p -= dir * 2.5
+	var pos := ground_v(p)
+	raft_station = RaftStation.new()
+	dyn.add_child(raft_station)
+	raft_station.position = pos
+	raft_station.rotation.y = atan2(-dir.y, dir.x)  # poles point out to sea
+	raft_station.setup()
+	_clear_zones.append([p, 6.0])
+	var side := Vector2(-dir.y, dir.x)
+	_spot(ground_v(p - dir * 3.0 + side * 2.5) + Vector3(0, 0.05, 0))
+	locations["Raft"] = ground_v(p - dir * 3.0) + Vector3(0, 0.1, 0)
+	_extra_waypoints.append(locations["Raft"])
+
+
+func _build_bamboo_grove() -> void:
+	var c := Vector2(-20, -22)
+	for cand: Vector2 in [Vector2(-20, -22), Vector2(-14, -30), Vector2(-24, -14), Vector2(18, -30)]:
+		if height_at(cand.x, cand.y) > 1.2 and not near_landmark(cand, 3.0):
+			c = cand
+			break
+	var pos := ground_v(c)
+	for k in 4:
+		var a := TAU * k / 4.0 + 0.4
+		_model("bamboo_0", pos + Vector3(cos(a), 0, sin(a)) * 1.6 - Vector3(0, 0.1, 0), _rng.randf() * TAU, _rng.randf_range(0.9, 1.15))
+	_model("bamboo_0", pos - Vector3(0, 0.1, 0), 0.0, 1.2)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.position = pos + Vector3(0, 1.5, 0)
+	nav.add_child(body)
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = 1.2
+	shape.height = 3.0
+	cs.shape = shape
+	body.add_child(cs)
+	bamboo_stand = BambooStand.new()
+	dyn.add_child(bamboo_stand)
+	bamboo_stand.position = pos
+	bamboo_stand.setup()
+	_clear_zones.append([c, 5.0])
+	locations["Bamboo grove"] = ground_v(c + Vector2(0, 3.0)) + Vector3(0, 0.1, 0)
+	_extra_waypoints.append(locations["Bamboo grove"])
 
 
 # --- the fate tree -------------------------------------------------------------
@@ -644,30 +783,15 @@ func _build_fate_tree() -> void:
 
 ## Items still needed for the route the player is closest to finishing.
 func missing_items() -> Array:
-	var p := GameState.progress
-	var routes := {
-		"boat": [] as Array,
-		"radio": [] as Array,
-		"ritual": [] as Array,
-	}
-	if not p.boat_planks:
-		routes.boat.append("planks")
-	if not p.boat_hull:
-		routes.boat.append("hammer")
-	if not p.boat_fuel:
-		routes.boat.append("fuel")
-	if not p.radio_battery:
-		routes.radio.append("battery")
-	if not p.radio_wire:
-		routes.radio.append("wire")
-	if not p.radio_booster:
-		routes.radio.append("booster")
-	for i in 3 - int(p.crystals):
-		routes.ritual.append("crystal")
-	var best: Array = routes.boat
-	for r in ["radio", "ritual"]:
-		if routes[r].size() < best.size():
-			best = routes[r]
+	var best := []
+	var best_left := 1 << 30
+	for route: String in GameState.ROUTES:
+		var need := GameState.route_missing(route)
+		if need.has("bamboo"):
+			need = need.filter(func(id): return id != "bamboo") + ["machete"]
+		if need.size() < best_left:
+			best_left = need.size()
+			best = need
 	return best
 
 
@@ -779,6 +903,11 @@ func _build_waypoints() -> void:
 	]
 	for p: Vector2 in pts:
 		waypoints.append(ground_v(p) + Vector3(0, 0.1, 0))
+	if wreck_spawn != Vector3.ZERO:
+		waypoints.append(wreck_spawn)
+	waypoints.append_array(_extra_waypoints)
+	if beacon_station:
+		waypoints.append(beacon_station.global_position + Vector3(3.0, 0.1, 0))
 	caveman_spawn = ground_v(CIRCLE + Vector2(6, 0)) + Vector3(0, 0.2, 0)
 
 
@@ -824,9 +953,16 @@ func _place_items() -> void:
 	_put("crowbar", open.pop_back())
 	var rest: Array = open + _gated_spots
 	_shuffle(rest)
-	var items := ["planks", "hammer", "fuel", "battery", "wire", "booster", "crystal", "crystal", "crystal", "flaregun", "flaregun"]
-	for id in items:
-		_put(id, rest.pop_back())
+	var items := []
+	for route: String in GameState.ROUTES:
+		items.append_array(GameState.route_missing(route).filter(func(id): return id != "bamboo"))
+	items.append("machete")  # cuts the raft's bamboo
+	items.append_array(["flaregun", "flaregun"])
+	items.reverse()  # pop_back below: route items first, flare guns last
+	if rest.size() < items.size():
+		push_warning("only %d item spots for %d items" % [rest.size(), items.size()])
+	while not items.is_empty() and not rest.is_empty():
+		_put(items.pop_back(), rest.pop_back())
 
 
 func _put(id: String, spot: Dictionary) -> void:
@@ -855,6 +991,49 @@ func count_items(id: String) -> int:
 		if c is Crate and c.contents == id:
 			n += 1
 	return n
+
+
+# --- food ----------------------------------------------------------------------
+
+const FOOD_PER_DAY := {"banana": 8, "coconut": 7, "berries": 9}
+
+
+## Grows a fresh batch of food (every new day; what you didn't eat rots).
+func spawn_food(day_seed: int) -> void:
+	for f in get_tree().get_nodes_in_group("food"):
+		f.remove_from_group("food")
+		f.queue_free()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed
+	for kind: String in FOOD_PER_DAY:
+		var spots: Array = forest.food_spots[kind].duplicate()
+		for i in range(spots.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp = spots[i]
+			spots[i] = spots[j]
+			spots[j] = tmp
+		var placed := 0
+		for base: Vector3 in spots:
+			if placed >= FOOD_PER_DAY[kind]:
+				break
+			var a := rng.randf() * TAU
+			var r := rng.randf_range(0.7, 1.1)
+			var p := ground(base.x + cos(a) * r, base.z + sin(a) * r)
+			if not in_bounds(p) or p.y < 0.3:
+				continue
+			_food(kind, p, rng.randf() * TAU)
+			placed += 1
+	# Meat roasting by his campfire: the most filling, right outside his hut.
+	_food("meat", campfire_pos + Vector3(0.95, 0.0, -0.55), 0.4)
+
+
+func _food(kind: String, pos: Vector3, yaw: float) -> Food:
+	var f := Food.new()
+	dyn.add_child(f)
+	f.position = pos
+	f.rotation.y = yaw
+	f.setup(kind)
+	return f
 
 
 # --- navigation ------------------------------------------------------------

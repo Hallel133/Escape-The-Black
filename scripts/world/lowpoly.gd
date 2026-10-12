@@ -143,7 +143,8 @@ static func add_box_collision(body: CollisionObject3D, size: Vector3, pos := Vec
 
 ## Four walls with a doorway on one side ("n", "s", "e", "w").
 ## North is -Z. Returns the world position just outside the doorway.
-static func room(parent: Node3D, center: Vector3, w: float, d: float, h: float, door_side: String, color: Color, door_w := 1.6, roof_color := Color(0.25, 0.18, 0.12), wall_mat: Material = null, roof_mat: Material = null) -> Vector3:
+## show = false builds only the colliders (a Blender cabin model is the visual).
+static func room(parent: Node3D, center: Vector3, w: float, d: float, h: float, door_side: String, color: Color, door_w := 1.6, roof_color := Color(0.25, 0.18, 0.12), wall_mat: Material = null, roof_mat: Material = null, show := true) -> Vector3:
 	var t := 0.25
 	var sides := {
 		"n": [Vector3(0, 0, -d / 2), w, false],
@@ -160,21 +161,35 @@ static func room(parent: Node3D, center: Vector3, w: float, d: float, h: float, 
 		var base := center + off + Vector3(0, h / 2, 0)
 		if side != door_side:
 			var size := Vector3(t, h, length + t) if along_z else Vector3(length + t, h, t)
-			box(parent, size, base, color, true, 0.0, 1, wall_mat)
+			_wall(parent, size, base, color, wall_mat, show)
 			continue
 		var seg := (length - door_w) / 2.0
 		for sgn: float in [-1.0, 1.0]:
 			var shift := sgn * (door_w / 2.0 + seg / 2.0)
 			var p := base + (Vector3(0, 0, shift) if along_z else Vector3(shift, 0, 0))
 			var size := Vector3(t, h, seg) if along_z else Vector3(seg, h, t)
-			box(parent, size, p, color, true, 0.0, 1, wall_mat)
+			_wall(parent, size, p, color, wall_mat, show)
 		var lintel_h := 0.5
 		var lp := center + off + Vector3(0, h - lintel_h / 2, 0)
-		box(parent, Vector3(t, lintel_h, door_w) if along_z else Vector3(door_w, lintel_h, t), lp, color.darkened(0.1), false, 0.0, 1, wall_mat)
+		if show:
+			box(parent, Vector3(t, lintel_h, door_w) if along_z else Vector3(door_w, lintel_h, t), lp, color.darkened(0.1), false, 0.0, 1, wall_mat)
 		outside = center + off * (1.0 + 1.6 / off.length())
 	# Roof (visual only so the navmesh stays walkable inside).
-	mesh(parent, prism(Vector3(w + 0.8, 1.4, d + 0.8)), roof_color, center + Vector3(0, h + 0.7, 0), Vector3.ZERO, 0.0, roof_mat)
+	if show:
+		mesh(parent, prism(Vector3(w + 0.8, 1.4, d + 0.8)), roof_color, center + Vector3(0, h + 0.7, 0), Vector3.ZERO, 0.0, roof_mat)
 	return outside
+
+
+static func _wall(parent: Node3D, size: Vector3, pos: Vector3, color: Color, material: Material, show: bool) -> void:
+	if show:
+		box(parent, size, pos, color, true, 0.0, 1, material)
+		return
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position = pos
+	parent.add_child(body)
+	add_box_collision(body, size)
 
 
 ## Model for an item: the Blender model if present, else a simple fallback.

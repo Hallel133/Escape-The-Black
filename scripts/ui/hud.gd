@@ -20,6 +20,8 @@ const ENDINGS := {
 	"boat": ["YOU ESCAPED BY SEA", "The engine coughs, catches, roars. You don't look back.\nBehind you, across the water, someone is humming."],
 	"radio": ["RESCUED", "Searchlights cut through the black. Hands pull you aboard.\nOn the beach a figure in a bone mask watches you leave."],
 	"aliens": ["TAKEN", "The circle fills with light and the stones begin to sing.\nYou rise into the sky. Whatever answered your call... it was not human."],
+	"raft": ["ADRIFT, BUT FREE", "The breakers let you go and the tarp fills with wind.\nOn the beach a shape wades into the surf after you... and stops."],
+	"beacon": ["THE LIGHT WAS SEEN", "A ship's boat grinds onto the sand. Blankets, voices, a hand on your shoulder.\nBehind you the lamp gutters out, and the humming starts again."],
 	"fate": ["SPARED BY FATE", "The leaf burns gold. A fishing boat's lamp sweeps the beach and finds you.\nYou never learn why the island let you go."],
 }
 
@@ -43,6 +45,7 @@ var _vignette_mat: ShaderMaterial
 var _fade: ColorRect
 var _card_title: Label
 var _card_text: Label
+var _card_logo: TextureRect
 var _pause_panel: Control
 var _end_panel: Control
 var _end_title: Label
@@ -53,6 +56,8 @@ var _sub_t := 0.0
 var cinematic := false
 var _msg_t := 0.0
 var _heart_t := 0.0
+var survival: SurvivalBar
+var _hurt_flash: ColorRect
 
 
 func _ready() -> void:
@@ -91,12 +96,23 @@ func _ready() -> void:
 	_day.position = Vector2(24, 16)
 	_day.add_theme_color_override("font_color", Color(0.85, 0.15, 0.1))
 
+	# Hearts and hunger under the day counter.
+	survival = SurvivalBar.new()
+	survival.position = Vector2(22, 54)
+	_root.add_child(survival)
+	_hurt_flash = ColorRect.new()
+	_hurt_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hurt_flash.color = Color(0.7, 0.0, 0.0, 0.0)
+	_hurt_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_hurt_flash)
+	GameState.health_changed.connect(_on_health_changed)
+
 	_journal = _label(15, HORIZONTAL_ALIGNMENT_RIGHT)
 	_journal.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_journal.offset_left = -420
 	_journal.offset_right = -20
 	_journal.offset_top = 16
-	_journal.offset_bottom = 120
+	_journal.offset_bottom = 140
 	_journal.modulate.a = 0.85
 
 	_held = _label(20, HORIZONTAL_ALIGNMENT_CENTER)
@@ -145,6 +161,18 @@ func _ready() -> void:
 	_card_title.offset_top = -90
 	_card_title.offset_bottom = -10
 	_card_title.add_theme_color_override("font_color", Color(0.8, 0.1, 0.08))
+	_card_logo = TextureRect.new()
+	_card_logo.set_anchors_preset(Control.PRESET_CENTER)
+	_card_logo.offset_left = -420
+	_card_logo.offset_right = 420
+	_card_logo.offset_top = -230
+	_card_logo.offset_bottom = -5
+	_card_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_card_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_card_logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_card_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_logo.visible = false
+	add_child(_card_logo)
 	_card_text = _label(20, HORIZONTAL_ALIGNMENT_CENTER, self)
 	_card_text.set_anchors_preset(Control.PRESET_CENTER)
 	_card_text.offset_left = -500
@@ -177,7 +205,15 @@ func _ready() -> void:
 	GameState.progress_changed.connect(_refresh_journal)
 
 
+func _on_health_changed(_value: int, change: int) -> void:
+	if change < 0:
+		_hurt_flash.color.a = 0.35
+		create_tween().tween_property(_hurt_flash, "color:a", 0.0, 0.6)
+
+
 func _exit_tree() -> void:
+	if GameState.health_changed.is_connected(_on_health_changed):
+		GameState.health_changed.disconnect(_on_health_changed)
 	if GameState.message.is_connected(_on_message):
 		GameState.message.disconnect(_on_message)
 	if GameState.progress_changed.is_connected(_refresh_journal):
@@ -188,6 +224,7 @@ func setup(p: Player, h: Caveman) -> void:
 	player = p
 	caveman = h
 	player.held_changed.connect(func(_id): _refresh_held())
+	player.pocket_changed.connect(func(_id): _refresh_held())
 	_refresh_journal()
 	_refresh_held()
 
@@ -266,16 +303,22 @@ func fade(to_alpha: float, duration: float) -> Signal:
 	return tw.finished
 
 
-func show_card(title: String, text: String) -> void:
+## Big centred title with a line of text. `logo` shows the game's title
+## lettering instead of the title text (when the logo image exists).
+func show_card(title: String, text: String, logo := false) -> void:
 	_card_title.text = title
 	_card_text.text = text
-	_card_title.visible = true
+	var tex := Assets.logo() if logo else null
+	_card_logo.texture = tex
+	_card_logo.visible = tex != null
+	_card_title.visible = tex == null
 	_card_text.visible = true
 
 
 func hide_card() -> void:
 	_card_title.visible = false
 	_card_text.visible = false
+	_card_logo.visible = false
 
 
 ## Letterbox bars and no gameplay HUD, for the intro.
@@ -394,18 +437,23 @@ func _on_message(text: String) -> void:
 
 
 func _refresh_held() -> void:
-	if player.held == "":
-		_held.text = ""
-	else:
+	var lines := []
+	if player.held != "":
 		var hint := "" if GameState.touch_mode else "   [G] drop"
-		_held.text = "Holding: %s%s" % [GameState.item_name(player.held), hint]
+		lines.append("Holding: %s%s" % [GameState.item_name(player.held), hint])
+	if GameState.two_hands:
+		var swap := "" if GameState.touch_mode else "   [Tab] swap"
+		lines.append("Satchel: %s%s" % [GameState.item_name(player.pocket) if player.pocket != "" else "empty", swap])
+	_held.text = "\n".join(lines)
 
 
 func _refresh_journal() -> void:
-	var p := GameState.progress
-	var tick := func(b) -> String: return "[x]" if b else "[ ]"
-	_journal.text = "BOAT   %s planks  %s nailed  %s fuel\nRADIO  %s battery  %s wire  %s booster\nRITUAL  crystals %d/3" % [
-		tick.call(p.boat_planks), tick.call(p.boat_hull), tick.call(p.boat_fuel),
-		tick.call(p.radio_battery), tick.call(p.radio_wire), tick.call(p.radio_booster),
-		p.crystals,
-	]
+	var lines := []
+	for route: String in GameState.ROUTES:
+		var c := GameState.route_count(route)
+		var st := GameState.next_step(route)
+		var tail := "READY"
+		if not st.is_empty():
+			tail = "next: " + GameState.item_name(st.item) + (" (on the %s)" % st.at if st.has("at") else "")
+		lines.append("%s  %d/%d   %s" % [GameState.ROUTES[route].name, c[0], c[1], tail])
+	_journal.text = "\n".join(lines)

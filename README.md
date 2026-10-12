@@ -5,31 +5,50 @@ Runs on PC, web and phones.
 
 Your broken boat washes up on an island where nothing has changed for ages.
 A **caveman** lives here: a hunched, primal cannibal who eats anything that moves, breathes or lives.
-He wears a horned skull mask with red eyes glowing through it, and carries a spiked bone club.
+He wears a horned skull mask with red eyes glowing through it, and carries a spiked club.
 He hunts by sound and sight.
-You have **5 days** to get off the island. Each time he catches you, you lose a day.
+You have **5 days** to get off the island. Each time he catches you, or you collapse, you lose a day.
 
-Status: **alpha**. The 3D models are built with Blender scripts and the textures with a Python script (see *Art pipeline*). Sounds are synthesized in code.
+Status: **alpha**. The 3D models are built with Blender scripts and the textures with a Python script
+(see *Art pipeline*). Sound effects are synthesized in code; the narrator is pre-rendered speech.
 
 ## Quick start (בעברית)
 1. מתקינים את [Godot 4.4](https://godotengine.org/download) (גרסת Standard, לא .NET).
 2. פותחים את Godot ← Import ← בוחרים את `project.godot` מהתיקייה הזאת.
 3. לוחצים **F5** כדי לשחק.
 
-## Three ways out
+## Five ways out
 
-| Route | What you need |
-|---|---|
-| **Boat** (north dock) | Wooden Planks → Hammer (kept) → Fuel Can → pull the starter cord. The engine needs 8 s, it is loud, and you must stay close. |
-| **Radio** (east hill) | Car Battery + Copper Wire on the radio, a Signal Booster on top of the antenna tower → transmit SOS → survive until rescue arrives (60 s). |
-| **Ritual** (west stone circle) | 3 Strange Crystals in the monolith → begin the ritual (very loud) → stay inside the circle for 30 s. |
+Each route is a chain of items, used in order at its station. The journal (top right) shows how far
+along each route is and what it needs next.
+
+| Route | Where | Steps |
+|---|---|---|
+| **Boat** | the wreck you washed up in (south beach) | Wooden Planks → Box of Nails → Hammer (kept) → Spark Plug → Fuel Can → pull the cord. The engine takes 10 s, is loud, and you must stay close. |
+| **Radio** | radio shack (east hill) | Car Battery → Copper Wire → Radio Fuse, and a Signal Booster on top of the antenna tower → transmit SOS → survive 60 s until the helicopter comes. |
+| **Ritual** | stone circle (west) | 3 Strange Crystals → Bone Idol in the monolith → begin the ritual (very loud) → stay inside the circle for 30 s while lights in the sky come closer. |
+| **Raft** | west beach | 4 loads of bamboo (cut in the bamboo grove with the Machete, then carry each load over), Rope, Canvas Tarp → push off and hold on for 20 s. |
+| **Lighthouse** | inside the ruined lighthouse (south-west) | Lighthouse Lens → Lamp Oil → light it with the Lighter → keep the flame alive (stay within 14 m) for 50 s until a ship arrives. |
 
 Helpers:
 * **Rusty Key**: opens the shed.
 * **Crowbar**: opens the boarded bunker and nailed crates.
 * **Flare Gun**: stuns the caveman for about 20 s. One shot each, and there are two on the island.
+* **Machete**: cuts bamboo. Taking the poles means putting the machete down.
 
 Items are placed at random every run. The key and the crowbar are always somewhere in the open.
+You carry **one** item at a time, unless the Fate Tree gives you a satchel.
+
+## Health and hunger
+
+Five hearts (half-heart steps) and a hunger bar, top left.
+* Hunger drains over about 10 minutes (faster when you sprint). Below a quarter your stomach growls,
+  and he can hear it. At zero you lose half a heart every 15 s. Above 70 % you slowly heal.
+* Falls from more than about 2.5 m hurt.
+* Eat what grows on the island (it grows back every day): **bananas** by banana plants, **coconuts** under
+  palms (loud to crack), **berries** on bushes, and **roasted meat** by his campfire, the most filling,
+  right outside his hut.
+* At zero hearts you collapse: you lose a day and wake up in his hut, weak and hungry.
 
 ## The Fate Tree
 
@@ -38,19 +57,26 @@ leaves and fireflies around it. You may pluck **one** leaf per game, and whateve
 
 | Fate | Chance | What happens |
 |---|---|---|
-| Escape | 10% | A ship's light finds you: special ending. |
+| Escape | 8% | A ship's light finds you: special ending. |
 | Doom | 15% | He is suddenly right behind you. Eaten. Game over, no matter the day. |
 | Vision | 25% | Beams of light over the items you still need, for 75 s. |
-| Gift | 25% | The next item you need drops from the branches. |
+| Gift | 22% | The next item you need drops from the branches. |
 | Blessing | 15% | He wanders far away, and you get one more day. |
-| Curse | 10% | The tree screams: he comes running, and the dark deepens for the day. |
+| Curse | 10% | The tree screams: he comes running, the dark deepens for the day, and it burns you (−2 hearts). |
+| Satchel | 5% | The rarest leaf: it weaves itself into a satchel, so you can carry a second item. |
 
 Weights live in `FATES` in `scripts/interact/fate_tree.gd`.
 
-## Intro
+## Intro and endings
 
-A ~30 s cutscene: the broken boat drifts ashore in a storm, you wake up in the wreck, find a
-flashlight and step onto the beach. Day 1 starts by the wreck. Any key or tap skips it.
+A narrated cutscene of about 45 s: the broken boat drifts ashore in a storm, you wake up in the
+wreck, find a flashlight, step onto the beach and look back at the hole in the hull and the dry
+motor: that boat is escape #1. Day 1 starts by the wreck. Any key or tap skips it.
+
+Every ending has its own narrated cutscene (also skippable): the boat motoring away while he roars
+on the beach, a rescue helicopter's searchlight, a flying saucer descending over the stone circle,
+the raft clearing the breakers, a fishing boat answering the lighthouse, the Fate Tree's gold, being
+dragged into the dark, and his campfire when the five days are over.
 
 ## Controls
 
@@ -58,22 +84,24 @@ flashlight and step onto the beach. Day 1 starts by the wreck. Any key or tap sk
 |---|---|---|
 | Move | WASD / arrows | left side: virtual joystick |
 | Look | mouse (click to capture) | drag on the right side |
-| Use / interact / fire flare | E or left click | USE |
+| Use / interact / eat / fire flare | E or left click | USE |
 | Drop item (noisy!) | G / Q | DROP |
+| Swap hand and satchel | Tab / X | SWAP (once you have the satchel) |
 | Flashlight | F | LIGHT |
 | Crouch (quiet, harder to see) | Ctrl / C | CROUCH |
 | Run (loud, uses stamina) | Shift | RUN (hold) |
 | Pause | Esc / P | II |
 
-Touch controls appear automatically on touch screens.
+Ladders are climbed with Use; the climb takes a few seconds. Touch controls appear automatically on touch screens.
 
 ### Debug mode (Konami code)
 
 Type **↑ ↑ ↓ ↓ ← → ← → B A** (in the menu or in game). On a phone: swipe up, up, down, down,
 left, right, left, right, then tap twice. Then press **F1** / **`** (or the **DBG** button) for the panel:
 god mode, freeze the caveman, noclip/fly, speed ×3, fullbright, show all items, skip the intro,
-give any item, teleport (including the Fate Tree), change the day, finish an escape route,
-summon/send away/stun the caveman, and trigger or force any Fate.
+give any item, teleport (including the Fate Tree, the raft and the bamboo grove), change the day,
+finish any escape route, heal / hurt / starve, get the satchel, summon/send away/stun the caveman,
+and trigger or force any Fate.
 
 ## Exporting
 
@@ -90,15 +118,19 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
 ## Tests
 
 ```bash
-# Headless smoke test: world, forest species, intro skip, Konami/debug, caveman AI, catch → next day,
-# god mode, all 3 escapes, all 6 fates, one-leaf rule.
+# Headless smoke test: world, forest, items, intro skip, dock, Konami/debug, caveman AI,
+# catch → next day, god mode, tower ladder climb, all 5 escape routes step by step,
+# all 7 fates, satchel, hunger/eating/starving/falls/fainting, narration files, every ending cutscene.
 godot --headless --path . --import
 godot --headless --path . res://tests/smoke_test.tscn
 
-# Screenshots from fixed viewpoints (needs a display / GPU, or xvfb-run)
-godot --path . res://tests/screenshots.tscn -- /tmp/shots          # desktop UI
-godot --path . res://tests/screenshots.tscn -- /tmp/shots touch    # phone UI
-godot --path . res://tests/intro_shots.tscn -- /tmp/intro          # frames from the intro
+# Pictures (need a display / GPU, or xvfb-run)
+godot --path . res://tests/screenshots.tscn -- /tmp/shots [touch] [only=01,15]   # fixed viewpoints
+godot --path . res://tests/intro_shots.tscn -- /tmp/intro                      # frames from the intro
+godot --path . res://tests/ending_shots.tscn -- /tmp/endings [boat radio ...]  # frames from the endings
+godot --path . res://tests/menu_shot.tscn -- /tmp/menu.png                     # the main menu
+godot --path . res://tests/gallery.tscn -- /tmp/gallery [caveman]              # models + caveman animations
+godot --path . res://tests/model_views.tscn -- /tmp/views ufo,helicopter       # any model from 5 sides
 ```
 
 ## Project layout
@@ -108,28 +140,33 @@ project.godot                 engine config (Compatibility renderer, autoloads, 
 export_presets.cfg            Web / Windows / Linux / Android
 scenes/menu.tscn, main.tscn   tiny scenes; all content is built in code
 scripts/autoload/
-  game_state.gd               day, difficulty, escape progress, input map
+  game_state.gd               day, difficulty, escape routes (ROUTES) and progress, health, hunger, input map
   noise_bus.gd                every noise the caveman can hear
-  assets.gd                   loads the .glb models, textures, shared materials
-  sfx.gd                      procedural sound effects (no audio files)
+  assets.gd                   loads the .glb models, textures, shared materials, the logo
+  sfx.gd                      procedural sound effects + the narrator's lines
 scripts/world/
-  island.gd                   terrain, landmarks, item spawns, traps, navmesh bake
+  island.gd                   terrain, landmarks, item spawns, food, traps, navmesh bake
   forest.gd                   jungle scattering (MultiMesh chunks + trunk colliders)
-  lowpoly.gd                  helpers for code-built geometry (walls, boxes)
-scripts/player/               first-person controller, touch controls
+  campfire.gd                 animated campfire (flame shader, sparks, smoke, light, crackle)
+  lowpoly.gd                  helpers for code-built geometry (walls, colliders)
+scripts/player/               first-person controller, ladder climbing, touch controls, survival (hunger/health)
 scripts/enemy/caveman.gd      caveman AI state machine + animations
-scripts/interact/             pickups, doors, crates, hiding spots, traps, ladder, escape stations
-scripts/ui/                   HUD (prompts, journal, vignette, letterbox, pause, end screens), menu, debug panel
-scripts/intro/intro.gd        opening cutscene
-scripts/interact/fate_tree.gd the Fate Tree and its six outcomes
-scripts/main.gd               game loop: intro, caught → next day, endings
-tests/                        smoke test, screenshot tool, model gallery
-assets/textures/              generated textures (+ normal maps)
+scripts/interact/             pickups, food, doors, crates, hiding spots, traps, ladder, bamboo,
+                              the five escape stations, the Fate Tree
+scripts/ui/                   HUD (hearts, hunger, journal, vignette, letterbox, end screens), menu, debug panel
+scripts/intro/                intro.gd (opening cutscene), endings.gd (ending cutscenes)
+scripts/main.gd               game loop: intro, caught/fainted → next day, endings
+tests/                        smoke test, picture tools
+assets/textures/              generated textures (+ normal maps); forest floor from a photo
 assets/models/                generated .glb models
-assets/shaders/               terrain, foliage (wind), water
+assets/ui/                    HUD art cut out of the reference image
+assets/audio/voice/           narrator lines (.ogg)
+assets/shaders/               terrain, foliage (wind), water, fire
 assets/source/                escape_assets.blend (all models, editable in Blender)
 tools/textures/               texture generator (numpy + Pillow)
 tools/blender/                Blender scripts that build every model
+tools/ui/                     slice_ui.py (hearts + hunger bar), extract_logo.py (title lettering)
+tools/audio/make_voice.py     narrator (Kokoro TTS)
 docs/GAME_DESIGN.md           design doc
 ```
 
@@ -138,20 +175,25 @@ docs/GAME_DESIGN.md           design doc
 Everything visual is generated, so you can tweak a number and rebuild:
 
 ```bash
-# 1. Textures -> assets/textures/*.png
+# 1. Textures -> assets/textures/*.png   (or only some: make_textures.py rope bark)
 python3 tools/textures/make_textures.py
 
 # 2. Models -> assets/models/*.glb and assets/source/escape_assets.blend
 blender --background --python tools/blender/build_assets.py
-#    (or: pip install bpy && python tools/blender/build_assets.py [vegetation props items caveman])
+#    (or: pip install bpy && python tools/blender/build_assets.py [vegetation props items caveman buildings vehicles])
 
-# 3. Let Godot import, then set texture import flags (VRAM + mipmaps + normal maps)
+# 3. HUD art and the title logo, cut out of the reference images
+python3 tools/ui/slice_ui.py
+python3 tools/ui/extract_logo.py path/to/key_art.webp     # -> assets/ui/logo.png
+
+# 4. Narrator (Kokoro TTS, model files from the kokoro-onnx GitHub releases; needs ffmpeg)
+pip install kokoro-onnx soundfile
+python3 tools/audio/make_voice.py --model kokoro-v1.0.onnx --voices voices-v1.0.bin [line ids]
+
+# 5. Let Godot import, then set texture import flags (VRAM + mipmaps + normal maps)
 godot --headless --path . --import
 python3 tools/textures/set_import_flags.py
 godot --headless --path . --import
-
-# Preview every model and the caveman animations
-godot --path . res://tests/gallery.tscn -- /tmp/gallery
 ```
 
 * Blender materials named `lib_*` (bark, leaves, skin, ...) are swapped at runtime for the shared
@@ -160,4 +202,5 @@ godot --path . res://tests/gallery.tscn -- /tmp/gallery
   `.glb` into `assets/models/` with the same name. Godot picks it up automatically.
 * The caveman's animations are named `idle`, `walk`, `run`, `search`, `stunned` and `attack`
   (exported from Blender as `*-loop` actions, which Godot imports as looping).
+* If `assets/ui/logo.png` exists, the menu and the intro show it instead of the text title.
 * To replace a sound, set `Sfx._streams["name"]` to a loaded `AudioStream`.

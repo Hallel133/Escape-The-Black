@@ -1,14 +1,24 @@
 class_name MonolithStation
 extends EscapeStation
-## Escape #3: place three crystals in the monolith and survive the ritual
-## inside the stone circle. The ritual is very loud.
+## Escape #3: place three crystals and the bone idol in the monolith, then
+## survive the ritual inside the stone circle. The ritual is very loud, and
+## lights appear in the sky as something comes closer.
 
 var _slots: Array[Node3D] = []
 var _light: OmniLight3D
 var _beam: MeshInstance3D
 
 
+var _idol: Node3D
+var _sky: Node3D
+
+
 func setup() -> MonolithStation:
+	route = "ritual"
+	texts = {
+		"crystals": ["Place Crystal", "Three hollows in the stone - needs Strange Crystals", "The crystal slides in and starts to glow."],
+		"ritual_idol": ["Set the Bone Idol on the altar", "A carved niche below the crystals - needs a Bone Idol", "The idol's eyes light up. The stones are waiting."],
+	}
 	var model := Assets.instance("monolith")
 	if model:
 		add_child(model)
@@ -21,6 +31,10 @@ func setup() -> MonolithStation:
 		slot.visible = false
 		add_child(slot)
 		_slots.append(slot)
+	_idol = LowPoly.item_model("idol")
+	_idol.position = Vector3(0, 1.15, 0.42)
+	_idol.visible = false
+	add_child(_idol)
 	_light = OmniLight3D.new()
 	_light.light_color = Color(0.6, 0.3, 1.0)
 	_light.omni_range = 10.0
@@ -38,37 +52,60 @@ func _refresh() -> void:
 	var n: int = GameState.progress.crystals
 	for i in _slots.size():
 		_slots[i].visible = i < n
-	_light.light_energy = 0.4 * n
+	_idol.visible = GameState.progress.ritual_idol
+	_light.light_energy = 0.4 * n + (0.6 if _idol.visible else 0.0)
 
 
 func get_prompt(player: Player) -> String:
-	var n: int = GameState.progress.crystals
 	if seq_active:
 		return "The ritual... stay inside the circle!"
-	if n < 3:
-		return ("Place Crystal (%d/3)" % (n + 1)) if player.held == "crystal" else "Three hollows in the stone (%d/3 crystals)" % n
-	return "Begin the ritual (VERY LOUD)"
+	var p := step_prompt(player)
+	return p if p != "" else "Begin the ritual (VERY LOUD)"
 
 
 func interact(player: Player) -> void:
-	var n: int = GameState.progress.crystals
 	if seq_active:
 		return
-	if n < 3:
-		if player.held == "crystal":
-			player.consume_item()
-			GameState.set_progress("crystals", n + 1)
-			Sfx.play_3d("fix", global_position)
-			GameState.mark_activity(global_position)
-			GameState.say("The crystal slides in and starts to glow. (%d/3)" % (n + 1))
-			_refresh()
+	if not GameState.route_ready(route):
+		try_step(player)
 		return
 	GameState.say("The stones begin to sing. Something is listening...")
 	start_sequence("Ritual", GameState.by_difficulty(22.0, 30.0, 38.0), 2.5, 4.0, 9.0, "ritual")
 
 
+func start_sequence(label: String, duration: float, noise_every: float, loudness: float, radius: float, loop_sound: String) -> void:
+	super.start_sequence(label, duration, noise_every, loudness, radius, loop_sound)
+	_sky_lights(true)
+
+
+## Lights in the sky that come closer while the ritual runs.
+func _sky_lights(on: bool) -> void:
+	if _sky:
+		_sky.queue_free()
+		_sky = null
+	if not on:
+		return
+	_sky = Node3D.new()
+	add_child(_sky)
+	for i in 3:
+		var orb := LowPoly.mesh(_sky, LowPoly.sphere(1.2, 10, 6), Color(0.55, 1.0, 0.75), Vector3.ZERO, Vector3.ZERO, 8.0)
+		var l := OmniLight3D.new()
+		l.light_color = Color(0.5, 1.0, 0.7)
+		l.light_energy = 0.0
+		l.omni_range = 30.0
+		orb.add_child(l)
+
+
 func _on_tick(t: float) -> void:
 	_light.light_energy = 1.2 + t * 6.0
+	if _sky:
+		var time := Time.get_ticks_msec() / 1000.0
+		for i in _sky.get_child_count():
+			var orb := _sky.get_child(i) as Node3D
+			var a := i * TAU / 3.0 + time * (0.15 + t * 0.6)
+			var dist := lerpf(170.0, 22.0, t * t)
+			orb.position = Vector3(cos(a) * dist, lerpf(80.0, 30.0, t) + sin(time * 2.0 + i) * 3.0, sin(a) * dist)
+			(orb.get_child(0) as OmniLight3D).light_energy = t * 3.0
 	_beam.visible = t > 0.75
 	if _beam.visible:
 		_beam.scale = Vector3(t, 1, t)
@@ -76,6 +113,7 @@ func _on_tick(t: float) -> void:
 
 func _on_cancel() -> void:
 	_beam.visible = false
+	_sky_lights(false)
 	_refresh()
 
 
@@ -84,4 +122,5 @@ func _leave_message() -> String:
 
 
 func _on_complete() -> void:
+	_sky_lights(false)
 	GameState.escaped.emit("aliens")

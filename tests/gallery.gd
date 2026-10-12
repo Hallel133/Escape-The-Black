@@ -1,6 +1,6 @@
 extends Node3D
 ## Renders the Blender models and the caveman animations to PNGs.
-##   godot --path . res://tests/gallery.tscn -- <out_dir>
+##   godot --path . res://tests/gallery.tscn -- <out_dir> [caveman]
 
 var out_dir := "user://gallery"
 var cam: Camera3D
@@ -28,6 +28,10 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 
+	if args.has("caveman"):
+		await _caveman()
+		get_tree().quit()
+		return
 	await _row("vegetation", ["tree_jungle_0", "tree_jungle_1", "tree_jungle_2", "tree_palm_0", "tree_palm_1", "tree_dead_0"], 7.0, Vector3(17, 6, 24), Vector3(17, 4, 0))
 	await _row("forest_new", ["tree_jungle_3", "tree_kapok_0", "tree_banyan_0", "tree_mangrove_0", "tree_dead_1", "fate_tree"], 11.0, Vector3(27, 9, 34), Vector3(27, 5, 0))
 	await _row("forest_small", ["tree_fern_0", "banana_0", "bamboo_0", "fallen_log_0", "stump_0", "mushrooms_0"], 4.5, Vector3(11, 3.5, 10), Vector3(11, 1.5, 0))

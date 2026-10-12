@@ -4,7 +4,7 @@ extends CanvasLayer
 ## left right B A, or the same as swipes + two taps on a phone).
 ## Toggle with F1 / ` or the DBG button.
 
-const FATE_NAMES := ["escape", "doom", "vision", "gift", "blessing", "curse"]
+var FATE_NAMES: Array = FateTree.FATES.map(func(f): return f[0])
 
 var main: Node
 var _panel: PanelContainer
@@ -160,6 +160,15 @@ func _build() -> void:
 	_section(box, "Day & routes")
 	box.add_child(_row([_button("Day -", func(): _set_day(-1)), _button("Day +", func(): _set_day(1))]))
 	box.add_child(_row([_button("Boat ready", func(): _complete("boat")), _button("Radio ready", func(): _complete("radio")), _button("Ritual ready", func(): _complete("ritual"))]))
+	box.add_child(_row([_button("Raft ready", func(): _complete("raft")), _button("Lighthouse ready", func(): _complete("beacon"))]))
+
+	_section(box, "Health & hunger")
+	box.add_child(_row([_button("Full heal", func():
+		GameState.set_health(GameState.MAX_HEALTH)
+		GameState.set_hunger(GameState.MAX_HUNGER)), _button("Hurt", func(): GameState.hurt(2, "debug")), _button("Starve", func(): GameState.set_hunger(0.0))]))
+	box.add_child(_row([_button("Satchel (2 items)", func():
+		GameState.two_hands = true
+		main.player.pocket_changed.emit(main.player.pocket))]))
 
 	_section(box, "Caveman")
 	box.add_child(_row([_button("Summon", _summon), _button("Send away", _send_away), _button("Stun", func(): main.caveman.stun())]))
@@ -238,15 +247,7 @@ func _set_day(delta: int) -> void:
 
 
 func _complete(route: String) -> void:
-	match route:
-		"boat":
-			for k in ["boat_planks", "boat_hull", "boat_fuel"]:
-				GameState.set_progress(k, true)
-		"radio":
-			for k in ["radio_battery", "radio_wire", "radio_booster"]:
-				GameState.set_progress(k, true)
-		"ritual":
-			GameState.set_progress("crystals", 3)
+	GameState.complete_route(route)
 	for s in get_tree().get_nodes_in_group("stations"):
 		s._refresh()
 	for m in main.island.dyn.get_children():

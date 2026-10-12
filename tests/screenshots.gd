@@ -4,6 +4,8 @@ extends Node
 
 var out_dir := "user://shots"
 
+var _only: PackedStringArray = []
+
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -11,6 +13,9 @@ func _ready() -> void:
 		out_dir = args[0]
 	if args.has("touch"):
 		GameState.touch_mode = true
+	for a in args:
+		if a.begins_with("only="):
+			_only = a.substr(5).split(",")
 	GameState.skip_intro = true
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	GameState.new_game()
@@ -44,10 +49,29 @@ func _ready() -> void:
 	await _shot("13_wreck", player, island.wreck_spawn + Vector3(-3, 0, 2), atan2(-(w.x - island.wreck_spawn.x + 3), -(w.z - island.wreck_spawn.z - 2)), -0.15)
 	await _shot("14_forest_kapok", player, island.ground(-30, -14), deg_to_rad(110), 0.3)
 	await _shot("11_caveman_forest", player, island.ground(-18, -8), atan2(-2.0, 6.0), 0.08)
+	caveman.global_position = island.ground(-40, 40)
+	# The tower ladder from the ground, and the gap in the railing from the top.
+	await _shot("15_tower_ladder", player, t + Vector3(1.5, 0.1, -4.8), atan2(1.5, -4.8), 0.42)
+	await _shot("16_tower_gap", player, Vector3(t.x, t.y + 9.15, t.z + 0.9), 0.0, -0.45)
+	var cf := island.campfire_pos
+	await _shot("18_campfire", player, cf + Vector3(-2.6, 0.0, 2.4), atan2(2.6, -2.4) + PI, -0.3)
+	var hut := island.ground_v(Island.HUT)
+	await _shot("22_hut_outside", player, island.ground(hut.x - 7.0, hut.z + 9.0), atan2(7.0, -9.0) + PI, 0.05)
+	var raft := island.raft_station.global_position
+	var rv := raft + (Vector3(-raft.x, 0, -raft.z).normalized() * 4.5) + Vector3(1.5, 0, 0)
+	await _shot("19_raft", player, island.ground(rv.x, rv.z), atan2(-(raft.x - rv.x), -(raft.z - rv.z)), -0.3)
+	var bc := island.beacon_station.global_position
+	await _shot("20_beacon", player, bc + Vector3(2.2, 0.0, 1.6), atan2(-(-2.2), -(-1.6)), -0.15)
+	var bam := island.bamboo_stand.global_position
+	await _shot("21_bamboo", player, island.ground(bam.x + 4.0, bam.z + 3.0), atan2(4.0, 3.0), 0.15)
+	var hole := island.wreck_point(IntroCutscene.HOLE) - island.wreck_spawn
+	await _shot("17_wreck_hole", player, island.wreck_spawn, atan2(-hole.x, -hole.z), -0.35)
 	get_tree().quit()
 
 
 func _shot(name: String, player: Player, pos: Vector3, yaw: float, pitch: float) -> void:
+	if not _only.is_empty() and not _only.has(name.substr(0, 2)):
+		return
 	player.teleport_to(pos)
 	player.set_look(yaw, pitch)
 	for i in 8:

@@ -3,6 +3,9 @@ extends CharacterBody3D
 ## First-person survivor. Holds one item at a time (like Granny).
 
 signal held_changed(item_id: String)
+signal pocket_changed(item_id: String)
+## Emitted when touching down after a fall, with the downward speed (m/s).
+signal landed(speed: float)
 
 const WALK_SPEED := 3.3
 const CROUCH_SPEED := 1.7
@@ -14,6 +17,8 @@ const ISLAND_LIMIT := 64.0
 const REACH := 2.8
 
 var held := ""
+## Second item, in the satchel from the rarest fate leaf (GameState.two_hands).
+var pocket := ""
 var hidden_in: HideSpot = null
 var crouching := false
 var sprinting := false
@@ -37,6 +42,8 @@ var _eye := STAND_EYE
 var _light_before_hide := true
 var _mouse_sens := 0.0025
 var _last_safe := Vector3.ZERO
+var climbing := false
+var _climb_id := 0
 
 
 func _ready() -> void:
@@ -133,6 +140,8 @@ func _physics_process(delta: float) -> void:
 
 	if Input.is_action_just_pressed("drop"):
 		drop_item()
+	if Input.is_action_just_pressed("swap"):
+		swap_items()
 	if Input.is_action_just_pressed("flashlight"):
 		set_flashlight(not flashlight_on)
 	if Input.is_action_just_pressed("crouch"):
@@ -158,16 +167,22 @@ func _physics_process(delta: float) -> void:
 	dir = dir.normalized() * input.length()
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
+	var airborne := not is_on_floor()
 	if is_on_floor():
 		velocity.y = -0.5
 	else:
 		velocity.y -= GRAVITY * delta
+	var fall_speed := -velocity.y
 	move_and_slide()
+	if airborne and is_on_floor() and fall_speed > 4.0:
+		landed.emit(fall_speed)
 
-	# Stay out of deep water (the dock is fine: it is above the waterline).
+	# Stay out of deep water and off the open sea. The dock is fine: it is
+	# above the waterline and counts as in bounds all the way to its end.
 	var island := _island()
 	var deep := island != null and island.height_at(global_position.x, global_position.z) < -0.6 and global_position.y < 0.3
-	if deep or Vector2(global_position.x, global_position.z).length() > ISLAND_LIMIT:
+	var outside := not island.in_bounds(global_position) if island else Vector2(global_position.x, global_position.z).length() > ISLAND_LIMIT
+	if deep or outside:
 		global_position = _last_safe
 		velocity = Vector3.ZERO
 	else:
@@ -252,12 +267,31 @@ func take_item(p: Pickup) -> void:
 	var at := p.global_position
 	var id := p.item_id
 	p.queue_free()
-	if held != "":
-		_island().spawn_pickup(held, at)
+	if held != "" and GameState.two_hands and pocket == "":
+		set_pocket(held)
+		GameState.say("%s goes in the satchel. Picked up %s." % [GameState.item_name(held), GameState.item_name(id)])
+	else:
+		if held != "":
+			_island().spawn_pickup(held, at)
+		GameState.say("Picked up %s." % GameState.item_name(id))
 	set_held(id)
 	Sfx.play("pickup")
 	GameState.mark_activity(at)
-	GameState.say("Picked up %s." % GameState.item_name(id))
+
+
+func set_pocket(id: String) -> void:
+	pocket = id
+	pocket_changed.emit(pocket)
+
+
+## Swaps the item in your hand with the one in the satchel.
+func swap_items() -> void:
+	if not GameState.two_hands or (held == "" and pocket == ""):
+		return
+	var was := held
+	set_held(pocket)
+	set_pocket(was)
+	Sfx.play("pickup", -6.0, 0.8)
 
 
 func consume_item() -> void:
@@ -342,7 +376,65 @@ func force_unhide() -> void:
 	flashlight.visible = flashlight_on
 
 
+## Climbs a ladder along `points` (feet positions), facing `face_yaw`.
+## Input is locked meanwhile. Steep legs go rung by rung (every 0.3 m) with
+## a hand-over-hand bob and a clank; the rest is a short step.
+func climb(points: Array[Vector3], face_yaw: float) -> void:
+	if climbing:
+		return
+	_climb_id += 1
+	var id := _climb_id
+	climbing = true
+	input_locked = true
+	crouching = false
+	velocity = Vector3.ZERO
+	var target_yaw := _yaw + wrapf(face_yaw - _yaw, -PI, PI)
+	var from := global_position
+	for p in points:
+		var seg := p - from
+		var vertical := absf(seg.y) > seg.length() * 0.7
+		var dur := maxf(0.2, seg.length() / (2.5 if vertical else 1.5))
+		var t := 0.0
+		var rung := 0
+		while t < dur:
+			await get_tree().physics_frame
+			if id != _climb_id or not is_inside_tree():
+				return
+			if get_tree().paused:
+				continue
+			var d := get_physics_process_delta_time()
+			t = minf(dur, t + d)
+			var k := t / dur
+			global_position = from.lerp(p, k if vertical else smoothstep(0.0, 1.0, k))
+			_yaw = lerp_angle(_yaw, target_yaw, minf(1.0, d * 6.0))
+			var look := (0.35 if seg.y > 0.0 else -0.45) if vertical else -0.05
+			_pitch = lerpf(_pitch, look, minf(1.0, d * 3.0))
+			_apply_look()
+			if vertical:
+				var climbed := absf(global_position.y - from.y)
+				head.position = Vector3(sin(climbed / 0.6 * PI) * 0.05, STAND_EYE + absf(sin(climbed / 0.6 * TAU)) * 0.06, 0)
+				if int(climbed / 0.3) > rung:
+					rung = int(climbed / 0.3)
+					Sfx.play("step", -13.0, randf_range(1.35, 1.6))
+					if rung % 4 == 0:
+						NoiseBus.emit_noise(global_position, 0.25, "player")
+		from = p
+	head.position = Vector3(0, STAND_EYE, 0)
+	_eye = STAND_EYE
+	_last_safe = global_position
+	climbing = false
+	input_locked = false
+
+
+func cancel_climb() -> void:
+	if climbing:
+		_climb_id += 1
+		climbing = false
+		head.position = Vector3(0, _eye, 0)
+
+
 func teleport_to(pos: Vector3) -> void:
+	cancel_climb()
 	velocity = Vector3.ZERO
 	global_position = pos
 	_last_safe = pos

@@ -9,7 +9,7 @@ var main: Node3D
 
 
 func _ready() -> void:
-	get_tree().create_timer(90.0).timeout.connect(func():
+	get_tree().create_timer(240.0).timeout.connect(func():
 		print("TIMEOUT")
 		get_tree().quit(2))
 	await _run()
@@ -45,6 +45,7 @@ func _run() -> void:
 	var island: Island = main.island
 	var player: Player = main.player
 	var caveman: Caveman = main.caveman
+	main.play_endings = false  # cutscenes are checked on their own at the end
 	GameState.escaped.connect(func(e): _endings.append(e))
 
 	print("World")
@@ -52,11 +53,15 @@ func _run() -> void:
 	check(island.height_at(0, 0) > 0.5, "hut stands above the sea")
 	check(island.forest.trees_planted > 150, "forest planted (%d trees)" % island.forest.trees_planted)
 	check(island.dock_start_z < -30.0, "dock found on the north shore (z=%.1f)" % island.dock_start_z)
-	for id in ["planks", "hammer", "fuel", "battery", "wire", "booster", "key", "crowbar"]:
+	for id in ["planks", "nails", "hammer", "sparkplug", "fuel", "battery", "wire", "fuse", "booster", "idol",
+			"machete", "rope", "tarp", "lens", "oil", "lighter", "key", "crowbar"]:
 		check(island.count_items(id) == 1, "one %s on the island" % id)
 	check(island.count_items("crystal") == 3, "three crystals on the island")
 	check(island.count_items("flaregun") == 2, "two flare guns on the island")
-	check(get_tree().get_nodes_in_group("stations").size() == 3, "three escape stations")
+	check(get_tree().get_nodes_in_group("stations").size() == 5, "five escape stations")
+	check(get_tree().get_nodes_in_group("food").size() >= 15, "food grows on the island (%d)" % get_tree().get_nodes_in_group("food").size())
+	var outside := island.all_spots().filter(func(sp): return not island.in_bounds(sp.pos))
+	check(outside.is_empty(), "every item spot is inside the walkable area (%d outside)" % outside.size())
 	for kind in ["jungle", "kapok", "banyan", "mangrove", "palm", "tree_fern", "banana", "bamboo", "fallen_log", "mushrooms"]:
 		check(island.forest.species_counts.get(kind, 0) > 0, "forest has %s (%d)" % [kind, island.forest.species_counts.get(kind, 0)])
 	check(island.wreck != null and island.fate_tree != null, "wreck and fate tree placed")
@@ -69,6 +74,18 @@ func _run() -> void:
 	check(not player.input_locked, "any key skips the intro, player can move")
 	check(player.global_position.distance_to(island.wreck_spawn) < 1.5, "day 1 starts by the wreck")
 	check(player.flashlight_on, "flashlight is on after the intro")
+
+	print("Dock")
+	# Walk from the start of the pier to its far end (past the island's edge radius).
+	var back_to := player.global_position
+	player.teleport_to(Vector3(0, 0.95, island.dock_start_z - 4.0))
+	player.set_look(0.0)
+	await frames(2)
+	Input.action_press("move_forward")
+	await seconds(3.2)
+	Input.action_release("move_forward")
+	check(player.global_position.z < -Island.PLAY_RADIUS - 2.0, "can walk to the end of the dock (z=%.1f)" % player.global_position.z)
+	player.teleport_to(back_to)
 
 	print("Debug (Konami code)")
 	check(not GameState.debug_enabled, "debug starts locked")
@@ -134,50 +151,93 @@ func _run() -> void:
 	check(caveman.state == Caveman.State.STUNNED, "flare stuns him")
 	caveman.enabled = false
 
+	print("Tower ladder")
+	var up := island.ladder_up
+	var top_y := island.ladder_down.global_position.y
+	player.teleport_to(up.global_position + Vector3(0, 0.1, -0.7))
+	up.interact(player)
+	check(player.climbing and player.input_locked, "climbing locks the controls")
+	await frames(3)
+	check(player.global_position.y < top_y - 3.0, "no teleport: still at the bottom after 3 frames")
+	var climb_t := await _climb_time(player)
+	check(climb_t > 2.0, "climbing up takes time (%.1f s)" % climb_t)
+	check(player.global_position.distance_to(up.destination()) < 0.3, "reached the platform")
+	await seconds(0.4)
+	check(player.global_position.y > top_y - 0.3 and not player.input_locked, "standing on the platform")
+	island.ladder_down.interact(player)
+	climb_t = await _climb_time(player)
+	check(climb_t > 2.0 and player.global_position.distance_to(island.ladder_down.destination()) < 0.3, "climbed back down (%.1f s)" % climb_t)
+	up.interact(player)
+	await frames(10)
+	player.teleport_to(island.player_spawn)
+	check(not player.climbing, "a teleport (caught) cancels a climb")
+	player.input_locked = false
+
 	print("Escape routes")
 	var boat: BoatStation = _station(BoatStation)
-	var radio: RadioStation = _station(RadioStation)
 	var mono: MonolithStation = _station(MonolithStation)
 	var mount: BoosterMount = _find(island, BoosterMount)
 
-	player.teleport_to(boat.global_position + Vector3(-2.3, 0.9, 0))
+	check(boat == island.boat_station and boat == island.wreck, "the boat you repair is the wreck you washed up in")
+	check(boat.global_position.distance_to(island.wreck_spawn) < 6.0, "the wreck is next to the day 1 start")
+	check(not boat._patch.visible and not boat._nails.visible, "the hull starts holed")
+	player.teleport_to(island.wreck_spawn)
+	player.set_held("hammer")
+	boat.interact(player)
+	check(not GameState.progress.boat_hull, "steps go in order: no hammering before planks and nails")
 	player.set_held("planks")
 	boat.interact(player)
 	check(player.held == "", "planks are used up")
-	player.set_held("hammer")
-	boat.interact(player)
-	check(player.held == "hammer", "hammer is kept as a tool")
-	player.set_held("fuel")
-	boat.interact(player)
-	check(GameState.progress.boat_planks and GameState.progress.boat_hull and GameState.progress.boat_fuel, "boat repaired and fueled")
-	boat.interact(player)
-	check(boat.seq_active, "engine start sequence running")
-	boat.seq_time = 0.2
-	await seconds(0.5)
-	check(_endings.has("boat"), "boat ending reached")
+	check(boat._patch.visible and not boat._nails.visible, "the patch covers the hole")
 
-	for item in ["battery", "wire"]:
-		player.set_held(item)
-		radio.interact(player)
-	player.set_held("booster")
-	mount.interact(player)
-	check(GameState.progress.radio_booster, "booster installed on the tower")
-	radio.interact(player)
-	check(radio.seq_active, "SOS transmitted, waiting for rescue")
-	radio.seq_time = 0.2
-	await seconds(0.5)
-	check(_endings.has("radio"), "radio ending reached")
+	# Every route, step by step, with its own items.
+	for route: String in GameState.ROUTES:
+		var station := _route_station(route)
+		check(station != null, "%s: station exists" % route)
+		player.teleport_to(_near(island, station))
+		var guard := 0
+		while not GameState.route_ready(route) and guard < 20:
+			guard += 1
+			var st := GameState.next_step(route)
+			if st.item == "bamboo":
+				# Raft poles come from the bamboo grove (needs the machete).
+				player.teleport_to(_near(island, island.bamboo_stand))
+				player.set_held("machete")
+				var before := island.count_items("bamboo")
+				island.bamboo_stand._cooldown = 0.0
+				island.bamboo_stand.interact(player)
+				check(island.count_items("bamboo") == before + 1, "machete cuts a bundle of bamboo")
+				var poles: Pickup = _nearest_pickup(island, "bamboo", player.global_position)
+				poles.interact(player)
+				check(player.held == "bamboo" and island.count_items("machete") >= 1, "taking the poles puts the machete down")
+				player.teleport_to(_near(island, station))
+			else:
+				player.set_held(st.item)
+			if st.get("at", "") == "tower":
+				mount.interact(player)
+			else:
+				station.interact(player)
+			check(GameState.step_done(st) or int(GameState.progress[st.flag]) > 0, "%s: %s" % [route, st.label])
+			if st.get("keep", false):
+				check(player.held == st.item, "%s: the %s is kept" % [route, st.item])
+		check(GameState.route_ready(route), "%s: route ready (%d/%d)" % [route, GameState.route_count(route)[0], GameState.route_count(route)[1]])
+	check(boat._nails.visible, "the patch is nailed")
+	check(island.count_items("bamboo") == 0, "the raft used all the bamboo poles")
 
-	player.teleport_to(mono.global_position + Vector3(3, 0.1, 0))
-	for i in 3:
-		player.set_held("crystal")
-		mono.interact(player)
-	check(GameState.progress.crystals == 3, "three crystals placed")
-	mono.interact(player)
-	check(mono.seq_active, "ritual started")
-	mono.seq_time = 0.2
-	await seconds(0.5)
-	check(_endings.has("aliens"), "alien ending reached")
+	var expect := {"boat": "boat", "radio": "radio", "ritual": "aliens", "raft": "raft", "beacon": "beacon"}
+	for route: String in expect:
+		var station := _route_station(route)
+		player.teleport_to(_near(island, station))
+		player.set_held("")
+		if not GameState.route_ready(route):
+			# The lighthouse flame went out when we walked away: light it again.
+			player.set_held(GameState.next_step(route).item)
+		if not station.seq_active:
+			station.interact(player)
+		check(station.seq_active, "%s: final sequence running" % route)
+		station.seq_time = 0.2
+		await seconds(0.5)
+		check(_endings.has(expect[route]), "%s ending reached" % expect[route])
 
 	print("Ritual needs you to stay")
 	mono.start_sequence("Ritual", 5.0, 1.0, 1.0, 9.0, "")
@@ -228,6 +288,76 @@ func _run() -> void:
 	check(player.held == "key", "pick up an item")
 	player.drop_item()
 	check(player.held == "", "drop an item")
+	# Without the satchel a second item swaps with the one in your hand.
+	player.set_held("rope")
+	island.spawn_pickup("lens", player.global_position).interact(player)
+	check(player.held == "lens" and player.pocket == "" and island.count_items("rope") >= 1, "one hand: picking up swaps items")
+
+	print("Satchel (rarest leaf)")
+	tree.apply_fate("satchel")
+	check(GameState.two_hands, "satchel: you can carry two items")
+	player.set_held("oil")
+	player.set_pocket("")
+	island.spawn_pickup("lighter", player.global_position).interact(player)
+	check(player.held == "lighter" and player.pocket == "oil", "the second item goes in the satchel")
+	player.swap_items()
+	check(player.held == "oil" and player.pocket == "lighter", "swap hand and satchel")
+
+	print("Hunger and health")
+	main._busy = false
+	main.hud.ended = false
+	player.input_locked = false
+	GameState.day = 2
+	GameState.set_health(GameState.MAX_HEALTH)
+	GameState.set_hunger(GameState.MAX_HUNGER)
+	await seconds(1.0)
+	check(GameState.hunger < GameState.MAX_HUNGER, "hunger drains over time (%.2f)" % GameState.hunger)
+	var food: Food = get_tree().get_nodes_in_group("food")[0]
+	GameState.set_hunger(30.0)
+	food.interact(player)
+	check(GameState.hunger > 30.0, "eating fills the hunger bar (%.1f)" % GameState.hunger)
+	main.survival._starve_t = 0.05
+	GameState.set_hunger(0.0)
+	await seconds(0.3)
+	check(GameState.health < GameState.MAX_HEALTH, "starving hurts (%d)" % GameState.health)
+	GameState.set_hunger(50.0)
+	GameState.set_health(GameState.MAX_HEALTH)
+	player.landed.emit(16.0)
+	check(GameState.health < GameState.MAX_HEALTH - 2, "a long fall hurts (%d)" % GameState.health)
+	GameState.set_health(GameState.MAX_HEALTH)
+	tree.apply_fate("curse")
+	check(GameState.health == GameState.MAX_HEALTH - 4, "the curse burns 2 hearts (%d)" % GameState.health)
+	caveman.enabled = false
+	print("Faint")
+	var day_was := GameState.day
+	player.teleport_to(island.wreck_spawn)
+	GameState.hurt(GameState.health, "test")
+	await seconds(8.5)
+	check(GameState.day == day_was + 1, "fainting costs a day (%d -> %d)" % [day_was, GameState.day])
+	check(player.global_position.distance_to(island.player_spawn) < 1.0, "you wake up in his hut")
+	check(GameState.health == 6 and GameState.hunger >= 59.0, "you wake up weak and hungry (%d hp, %.0f food)" % [GameState.health, GameState.hunger])
+	check(not player.input_locked, "and can move again")
+
+	print("Voice")
+	for id in Sfx.VOICE:
+		check(ResourceLoader.exists(Sfx.VOICE_DIR + id + ".ogg"), "narration %s" % id)
+
+	print("Ending cutscenes")
+	for e: String in EndingCutscene.ENDINGS:
+		var cut := EndingCutscene.new()
+		main.add_child(cut)
+		cut.setup(main)
+		cut.play(e)
+		await seconds(1.2)
+		check(cut.cam != null and cut.cam.current and main.hud.cinematic, "%s: cutscene is playing" % e)
+		cut.skipped = true
+		var waited := 0.0
+		while not cut._done and waited < 6.0:
+			await get_tree().process_frame
+			waited += get_process_delta_time()
+		check(cut._done and not main.hud.cinematic, "%s: skipping ends it (%.1f s)" % [e, waited])
+		cut.queue_free()
+		await frames(2)
 
 
 func _key(code: int) -> void:
@@ -237,6 +367,39 @@ func _key(code: int) -> void:
 		ev.keycode = code
 		ev.pressed = pressed
 		Input.parse_input_event(ev)
+
+
+## Game time until the player's current climb ends.
+func _climb_time(player: Player) -> float:
+	var t := 0.0
+	while player.climbing and t < 20.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	return t
+
+
+func _route_station(route: String) -> EscapeStation:
+	for s in get_tree().get_nodes_in_group("stations"):
+		if s.route == route:
+			return s
+	return null
+
+
+## A spot on the ground about 2 m from a station, on the side facing the island's centre.
+func _near(island: Island, node: Node3D) -> Vector3:
+	var p := node.global_position
+	var to_c := Vector3(-p.x, 0, -p.z).normalized()
+	var at := p + to_c * 2.2
+	return island.ground(at.x, at.z) + Vector3(0, 0.1, 0)
+
+
+func _nearest_pickup(island: Island, id: String, from: Vector3) -> Pickup:
+	var best: Pickup = null
+	for c in island.dyn.get_children():
+		if c is Pickup and c.item_id == id and not c.is_queued_for_deletion():
+			if best == null or c.global_position.distance_to(from) < best.global_position.distance_to(from):
+				best = c
+	return best
 
 
 func _station(type) -> Node:

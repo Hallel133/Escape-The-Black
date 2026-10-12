@@ -4,6 +4,10 @@ extends Interactable
 ## (engine start, waiting for rescue, the ritual): it pulses noise and can
 ## require the player to stay close.
 
+## Which route in GameState.ROUTES this station advances.
+var route := ""
+## Per step flag: [prompt when holding the item, prompt without it, message when done].
+var texts := {}
 var seq_active := false
 var seq_label := ""
 var seq_time := 0.0
@@ -72,6 +76,41 @@ func _stop_loop() -> void:
 	if _seq_loop:
 		_seq_loop.queue_free()
 		_seq_loop = null
+
+
+## Prompt for the route's next step at this station ("" when it is ready).
+func step_prompt(player: Player) -> String:
+	var st := GameState.next_step(route)
+	if st.is_empty():
+		return ""
+	var t: Array = texts.get(st.flag, ["Use " + GameState.item_name(st.item), "Needs " + GameState.item_name(st.item), ""])
+	var count := ""
+	if st.get("count", 1) > 1:
+		count = " (%d/%d)" % [int(GameState.progress[st.flag]), st.count]
+	if st.get("at", "") != "":
+		return t[1]
+	return (t[0] if player.held == st.item else t[1]) + count
+
+
+## Uses the held item on the route's next step. Returns true if it fit.
+func try_step(player: Player) -> bool:
+	var st := GameState.next_step(route)
+	if st.is_empty() or st.get("at", "") != "" or player.held != st.item:
+		return false
+	if not st.get("keep", false):
+		player.consume_item()
+	var value = int(GameState.progress[st.flag]) + 1 if st.get("count", 1) > 1 else true
+	GameState.set_progress(st.flag, value)
+	var t: Array = texts.get(st.flag, ["", "", ""])
+	Sfx.play_3d("fix", global_position, 1.0 if st.get("keep", false) else 0.0)
+	NoiseBus.emit_noise(global_position, st.get("noise", 0.7), "player")
+	GameState.mark_activity(global_position)
+	var msg: String = t[2]
+	if st.get("count", 1) > 1:
+		msg += " (%d/%d)" % [value, st.count]
+	GameState.say(msg)
+	_refresh()
+	return true
 
 
 ## Consumes the held item and stores progress.

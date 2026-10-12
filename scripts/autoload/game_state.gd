@@ -5,8 +5,14 @@ signal progress_changed
 signal message(text: String)
 signal escaped(ending: String)
 signal debug_unlocked
+signal health_changed(value: int, change: int)
+signal hunger_changed(value: float)
+signal fainted(reason: String)
 
 const MAX_DAYS := 5
+## Health is counted in half hearts: 10 = five full hearts.
+const MAX_HEALTH := 10
+const MAX_HUNGER := 100.0
 
 # Physics layers (bit values).
 const L_WORLD := 1
@@ -29,6 +35,50 @@ const ITEMS := {
 	"key": "Rusty Key",
 	"crowbar": "Crowbar",
 	"flaregun": "Flare Gun",
+	"nails": "Box of Nails",
+	"sparkplug": "Spark Plug",
+	"fuse": "Radio Fuse",
+	"idol": "Bone Idol",
+	"machete": "Machete",
+	"rope": "Rope",
+	"tarp": "Canvas Tarp",
+	"lens": "Lighthouse Lens",
+	"oil": "Lamp Oil",
+	"lighter": "Lighter",
+	"bamboo": "Bamboo Poles",
+}
+
+## The five ways off the island. Each step needs one item at the route's
+## station (or at `at`, e.g. the booster goes on the antenna tower).
+## `count` > 1: the same item several times. `keep`: the item is a tool.
+const ROUTES := {
+	"boat": {"name": "BOAT", "steps": [
+		{"flag": "boat_planks", "item": "planks", "label": "planks"},
+		{"flag": "boat_nails", "item": "nails", "label": "nails"},
+		{"flag": "boat_hull", "item": "hammer", "label": "nailed", "keep": true, "noise": 1.4},
+		{"flag": "boat_plug", "item": "sparkplug", "label": "spark plug"},
+		{"flag": "boat_fuel", "item": "fuel", "label": "fuel"},
+	]},
+	"radio": {"name": "RADIO", "steps": [
+		{"flag": "radio_battery", "item": "battery", "label": "battery"},
+		{"flag": "radio_wire", "item": "wire", "label": "wire"},
+		{"flag": "radio_fuse", "item": "fuse", "label": "fuse"},
+		{"flag": "radio_booster", "item": "booster", "label": "booster", "at": "tower"},
+	]},
+	"ritual": {"name": "RITUAL", "steps": [
+		{"flag": "crystals", "item": "crystal", "label": "crystals", "count": 3},
+		{"flag": "ritual_idol", "item": "idol", "label": "idol"},
+	]},
+	"raft": {"name": "RAFT", "steps": [
+		{"flag": "raft_bamboo", "item": "bamboo", "label": "bamboo", "count": 4},
+		{"flag": "raft_rope", "item": "rope", "label": "rope"},
+		{"flag": "raft_tarp", "item": "tarp", "label": "sail"},
+	]},
+	"beacon": {"name": "LIGHTHOUSE", "steps": [
+		{"flag": "beacon_lens", "item": "lens", "label": "lens"},
+		{"flag": "beacon_oil", "item": "oil", "label": "oil"},
+		{"flag": "beacon_lit", "item": "lighter", "label": "lit", "keep": true, "noise": 0.3},
+	]},
 }
 
 var difficulty: int = Difficulty.NORMAL
@@ -44,6 +94,12 @@ var skip_intro := false
 var leaf_taken := false
 ## Day on which the fate tree's curse deepens the dark (0 = no curse).
 var curse_day := 0
+## The rarest fate leaf turns into a satchel: you can carry a second item.
+var two_hands := false
+## Half hearts left (0 = you faint).
+var health := MAX_HEALTH
+## 100 = full, 0 = starving (you start losing health).
+var hunger := MAX_HUNGER
 
 # --- debug (unlocked with the Konami code) ---------------------------------
 const KONAMI := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
@@ -74,20 +130,99 @@ func new_game() -> void:
 	last_activity_pos = Vector3.ZERO
 	leaf_taken = false
 	curse_day = 0
-	progress = {
-		"boat_planks": false,
-		"boat_hull": false,
-		"boat_fuel": false,
-		"radio_battery": false,
-		"radio_wire": false,
-		"radio_booster": false,
-		"crystals": 0,
-	}
+	two_hands = false
+	health = MAX_HEALTH
+	hunger = MAX_HUNGER
+	progress = {}
+	for route: String in ROUTES:
+		for st: Dictionary in ROUTES[route].steps:
+			progress[st.flag] = 0 if st.get("count", 1) > 1 else false
 	progress_changed.emit()
 
 
 func set_progress(key: String, value) -> void:
 	progress[key] = value
+	progress_changed.emit()
+
+
+## Takes `amount` half hearts. At 0 you faint (see main.gd).
+func hurt(amount: int, reason := "") -> void:
+	if amount <= 0 or health <= 0 or debug.god:
+		return
+	health = maxi(0, health - amount)
+	health_changed.emit(health, -amount)
+	if health == 0:
+		fainted.emit(reason)
+
+
+func heal(amount: int) -> void:
+	if amount <= 0 or health >= MAX_HEALTH:
+		return
+	var before := health
+	health = mini(MAX_HEALTH, health + amount)
+	health_changed.emit(health, health - before)
+
+
+func set_health(value: int) -> void:
+	var before := health
+	health = clampi(value, 0, MAX_HEALTH)
+	health_changed.emit(health, health - before)
+
+
+func set_hunger(value: float) -> void:
+	hunger = clampf(value, 0.0, MAX_HUNGER)
+	hunger_changed.emit(hunger)
+
+
+func feed(amount: float) -> void:
+	set_hunger(hunger + amount)
+
+
+func step_done(st: Dictionary) -> bool:
+	var v = progress.get(st.flag, false)
+	return int(v) >= int(st.count) if st.get("count", 1) > 1 else bool(v)
+
+
+## The first unfinished step of a route ({} when the route is ready).
+func next_step(route: String) -> Dictionary:
+	for st: Dictionary in ROUTES[route].steps:
+		if not step_done(st):
+			return st
+	return {}
+
+
+func route_ready(route: String) -> bool:
+	return next_step(route).is_empty()
+
+
+## [done, total] counting every item a route needs.
+func route_count(route: String) -> Array:
+	var done := 0
+	var total := 0
+	for st: Dictionary in ROUTES[route].steps:
+		var n: int = st.get("count", 1)
+		total += n
+		done += mini(n, int(progress[st.flag])) if n > 1 else (1 if progress[st.flag] else 0)
+	return [done, total]
+
+
+## Items still needed for a route, in order (repeats for counted steps).
+func route_missing(route: String) -> Array:
+	var out := []
+	for st: Dictionary in ROUTES[route].steps:
+		if st.get("keep", false) and step_done(st):
+			continue
+		var n: int = st.get("count", 1)
+		var have: int = (int(progress[st.flag]) if n > 1 else (1 if progress[st.flag] else 0))
+		for i in n - have:
+			out.append(st.item)
+	return out
+
+
+## Marks a whole route as ready (debug).
+func complete_route(route: String) -> void:
+	for st: Dictionary in ROUTES[route].steps:
+		progress[st.flag] = st.count if st.get("count", 1) > 1 else true
 	progress_changed.emit()
 
 
@@ -171,6 +306,7 @@ func _setup_input() -> void:
 	_add_keys("move_right", [KEY_D, KEY_RIGHT])
 	_add_keys("interact", [KEY_E])
 	_add_keys("drop", [KEY_G, KEY_Q])
+	_add_keys("swap", [KEY_TAB, KEY_X])
 	_add_keys("flashlight", [KEY_F])
 	_add_keys("crouch", [KEY_CTRL, KEY_C])
 	_add_keys("sprint", [KEY_SHIFT])

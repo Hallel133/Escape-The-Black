@@ -14,6 +14,8 @@ var _shadows := {}  # model -> casts shadow
 var trees_planted := 0
 ## How many of each species were planted (for tests and the debug panel).
 var species_counts := {}
+## Where food grows: banana plants, palms (coconuts) and bushes (berries).
+var food_spots := {"banana": [], "coconut": [], "berries": []}
 
 # species: [model variants, trunk collider radius, collider height, visibility range]
 const SPECIES := {
@@ -104,6 +106,8 @@ func plant(isl: Island, rng: RandomNumberGenerator, colliders: Node3D) -> void:
 			_add("grass_0", Vector3(p.x, h - 0.02, p.y), rng.randf() * TAU, rng.randf_range(0.8, 1.4), 40.0)
 		elif roll < 0.53 and h > 1.0:
 			_add("bush_0", Vector3(p.x, h - 0.05, p.y), rng.randf() * TAU, rng.randf_range(0.7, 1.1), 70.0)
+			if not island.near_landmark(p, 2.0, false):
+				food_spots.berries.append(Vector3(p.x, h, p.y))
 
 	# Rocks (with simple box colliders for the big ones).
 	for i in 70:
@@ -172,6 +176,10 @@ func _plant_tree(kind: String, p: Vector2, h: float, rng: RandomNumberGenerator,
 	_trunk(colliders, Vector3(p.x, h, p.y), spec[1] * s, spec[2])
 	trees_planted += 1
 	_count(kind)
+	if kind == "banana":
+		food_spots.banana.append(Vector3(p.x, h, p.y))
+	elif kind == "palm":
+		food_spots.coconut.append(Vector3(p.x, h, p.y))
 
 
 func _count(kind: String) -> void:

@@ -1,0 +1,20 @@
+{
+  "hunger": {
+    "frame_size": [
+      931,
+      262
+    ],
+    "fill_offset": [
+      249,
+      124
+    ],
+    "fill_size": [
+      617,
+      42
+    ]
+  },
+  "heart_size": [
+    150,
+    194
+  ]
+}

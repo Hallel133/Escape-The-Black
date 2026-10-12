@@ -4,22 +4,25 @@ extends Control
 const HOW_TO_PLAY := """Your broken boat washes up on an island where time stopped long ago.
 A caveman lives here. He eats anything that moves, breathes or lives - and he hears everything.
 
-Escape before day 5 ends. Choose one of three ways out:
-  BOAT - patch the hull (planks + hammer), add fuel, start the engine.
-  RADIO - battery + copper wire, put the signal booster on the tower, call for help and survive until rescue arrives.
-  RITUAL - put 3 strange crystals in the monolith and stay in the stone circle.
+Escape before day 5 ends. Five ways out, each a chain of items (the journal shows what's next):
+  BOAT - the wreck you came in: planks, nails, hammer, spark plug, fuel. Then start the engine.
+  RADIO - battery, wire and fuse; a booster on the tower. Call for help and survive until rescue comes.
+  RITUAL - 3 crystals and a bone idol in the monolith. Stay in the stone circle.
+  RAFT - cut 4 loads of bamboo with a machete, add rope and a tarp, push off.
+  LIGHTHOUSE - lens, lamp oil, a lighter. Keep the flame alive until a ship comes.
 
 You can hold one item at a time. Dropping things, running, doors, cans and twigs all make noise.
+Watch your hearts and your hunger: eat bananas, coconuts, berries... or the meat by his fire.
 Hide in beds, lockers, barrels and bushes - if he didn't see you get in, he won't find you.
-A flare gun stuns him for a while. Each time he catches you, you lose a day.
+A flare gun stuns him for a while. Each time he catches you, or you collapse, you lose a day.
 Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live with what it decides.
 
-PC: WASD move, mouse look, E / click use, G drop, F flashlight, Ctrl crouch, Shift run, Esc pause.
+PC: WASD move, mouse look, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
 Phone: left side moves, right side looks, buttons on the right."""
 
 var _difficulty_btn: Button
 var _help: Label
-var _title: Label
+var _title: Control
 var _t := 0.0
 
 
@@ -41,12 +44,26 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 14)
 	add_child(box)
 
-	_title = Label.new()
-	_title.text = "ESCAPE THE BLACK"
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_font_size_override("font_size", 64)
-	_title.add_theme_color_override("font_color", Color(0.75, 0.08, 0.06))
-	box.add_child(_title)
+	# The title lettering from the key art (falls back to text without it).
+	var logo := Assets.logo()
+	if logo:
+		var tr := TextureRect.new()
+		tr.texture = logo
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		tr.custom_minimum_size = Vector2(760, 760.0 * logo.get_height() / logo.get_width())
+		tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(tr)
+		_title = tr
+	else:
+		var label := Label.new()
+		label.text = "ESCAPE THE BLACK"
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", 64)
+		label.add_theme_color_override("font_color", Color(0.75, 0.08, 0.06))
+		box.add_child(label)
+		_title = label
 
 	var sub := Label.new()
 	sub.text = "alpha build - a low-poly island horror"

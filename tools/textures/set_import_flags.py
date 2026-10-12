@@ -18,3 +18,12 @@ for path in glob.glob(os.path.join(ROOT, "*.png.import")):
     s = re.sub(r"compress/normal_map=\d", "compress/normal_map=%d" % (1 if is_normal else 2), s)
     open(path, "w").write(s)
     print("patched", os.path.basename(path))
+
+# HUD art (assets/ui): keep it lossless but give it mipmaps, because it is
+# drawn much smaller than the source images.
+UI = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "ui")
+for path in glob.glob(os.path.join(UI, "*.png.import")):
+    s = open(path).read()
+    s = re.sub(r"mipmaps/generate=\w+", "mipmaps/generate=true", s)
+    open(path, "w").write(s)
+    print("patched", os.path.basename(path))

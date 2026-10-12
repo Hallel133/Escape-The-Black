@@ -1,88 +1,80 @@
 class_name BoatStation
 extends EscapeStation
-## Escape #1: patch the hull (planks + hammer), fuel it, pull the cord.
+## Escape #1: the wreck you washed up in. Patch the hole in the hull
+## (planks, nails, hammer), fit a spark plug, fuel the old outboard, and
+## pull the cord (loud; stay close while it catches).
 
-var _hole: Node3D
+var model: Node3D
 var _patch: Node3D
-var _hull: Node3D
+var _nails: Node3D
+var _rest := Vector3.ZERO
 
 
 func setup() -> BoatStation:
-	_hull = Node3D.new()
-	add_child(_hull)
-	var paint := Color(0.3, 0.36, 0.4)
-	var wood := Assets.surface("planks", Color(0.65, 0.75, 0.85), 0.85, 0.0, 0.8, false)
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.5, 0.15, 3.6)), paint, Vector3(0, 0.1, 0), Vector3.ZERO, 0.0, wood)
-	for x: float in [-0.72, 0.72]:
-		LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.1, 0.6, 3.6)), paint, Vector3(x, 0.4, 0), Vector3.ZERO, 0.0, wood)
-	LowPoly.mesh(_hull, LowPoly.prism(Vector3(1.5, 0.9, 0.6)), paint, Vector3(0, 0.4, -2.05), Vector3(-PI / 2, 0, 0), 0.0, wood)
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.5, 0.6, 0.1)), paint, Vector3(0, 0.4, 1.8), Vector3.ZERO, 0.0, wood)
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(1.4, 0.08, 0.3)), paint, Vector3(0, 0.45, 0.2), Vector3.ZERO, 0.0, wood)
-	# Outboard motor.
-	var metal := Assets.surface("rust_metal", Color(0.5, 0.5, 0.55), 0.5, 0.5, 2.0, false)
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.35, 0.45, 0.4)), Color(0.15, 0.15, 0.16), Vector3(0, 0.75, 2.0), Vector3.ZERO, 0.0, metal)
-	LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.1, 0.8, 0.1)), Color(0.2, 0.2, 0.2), Vector3(0, 0.2, 2.05), Vector3.ZERO, 0.0, metal)
-	_hole = LowPoly.mesh(_hull, LowPoly.box_mesh(Vector3(0.12, 0.35, 0.9)), Color(0.02, 0.02, 0.02), Vector3(-0.73, 0.38, -0.4))
-	_patch = Node3D.new()
-	_hull.add_child(_patch)
-	for i in 3:
-		LowPoly.mesh(_patch, LowPoly.box_mesh(Vector3(0.06, 0.12, 1.1)), Color(0.55, 0.38, 0.22), Vector3(-0.8, 0.26 + i * 0.13, -0.4), Vector3.ZERO, 0.0, Assets.surface("planks", Color.WHITE, 0.85, 0.0, 1.0, false))
-	LowPoly.add_box_collision(self, Vector3(2.0, 1.4, 4.4), Vector3(0, 0.5, 0))
+	route = "boat"
+	texts = {
+		"boat_planks": ["Patch the hole with Planks", "Hull is holed - needs Wooden Planks", "Planks placed over the hole. They need nails."],
+		"boat_nails": ["Set out the Nails", "No nails to fix the planks - needs a Box of Nails", "Nails ready. Now a hammer."],
+		"boat_hull": ["Nail the planks with the Hammer", "Planks are loose - needs a Hammer", "BANG BANG BANG. The hull is sealed... and he heard that."],
+		"boat_plug": ["Fit the Spark Plug", "The motor has no spark plug", "The spark plug threads in. It might start now."],
+		"boat_fuel": ["Fill the motor with Fuel", "The motor is dry - needs a Fuel Can", "The tank is full. She could float again."],
+	}
+	model = _part("boat_wreck")
+	_patch = _part("wreck_patch")
+	_nails = _part("wreck_nails")
+	LowPoly.add_box_collision(self, Vector3(2.2, 1.4, 5.4), Vector3(0, 0.6, 0))
 	_refresh()
 	return self
 
 
-func _process(delta: float) -> void:
-	# Gentle bobbing.
-	var t := Time.get_ticks_msec() / 1000.0
-	_hull.position.y = sin(t * 1.3) * 0.06
-	_hull.rotation.z = sin(t * 0.9) * 0.03
+func _part(name: String) -> Node3D:
+	var n := Assets.instance(name)
+	if n == null:
+		n = Node3D.new()
+	add_child(n)
+	return n
+
+
+func _process(_delta: float) -> void:
+	# The engine shakes the whole boat while it tries to start.
 	if seq_active:
-		_hull.position.x = sin(t * 60.0) * 0.015
+		var t := Time.get_ticks_msec() / 1000.0
+		position = _rest + Vector3(sin(t * 60.0) * 0.015, absf(sin(t * 47.0)) * 0.01, 0)
+	elif _rest != Vector3.ZERO and position != _rest:
+		position = _rest
+
+
+func start_sequence(label: String, duration: float, noise_every: float, loudness: float, radius: float, loop_sound: String) -> void:
+	_rest = position
+	super.start_sequence(label, duration, noise_every, loudness, radius, loop_sound)
+
+
+## Hides the patch layers (used by the intro, before anything is fixed).
+func show_layers(on: bool) -> void:
+	_patch.visible = on and GameState.progress.boat_planks
+	_nails.visible = on and GameState.progress.boat_hull
 
 
 func _refresh() -> void:
-	var p := GameState.progress
-	_patch.visible = p.boat_planks
-	_hole.visible = not p.boat_planks
+	show_layers(true)
 
 
 func get_prompt(player: Player) -> String:
-	var p := GameState.progress
 	if seq_active:
 		return "Starting engine... stay close"
-	if not p.boat_planks:
-		return "Patch hull with Planks" if player.held == "planks" else "Hull is smashed - needs Wooden Planks"
-	if not p.boat_hull:
-		return "Nail planks with Hammer" if player.held == "hammer" else "Planks are loose - needs Hammer"
-	if not p.boat_fuel:
-		return "Pour Fuel" if player.held == "fuel" else "Tank is empty - needs Fuel Can"
-	return "Pull the starter cord (LOUD)"
+	var p := step_prompt(player)
+	return p if p != "" else "Pull the starter cord (LOUD)"
 
 
 func interact(player: Player) -> void:
-	var p := GameState.progress
 	if seq_active:
 		return
-	if not p.boat_planks:
-		if player.held == "planks":
-			use_item(player, "boat_planks", "Planks placed over the hole. They need nailing.")
-		return
-	if not p.boat_hull:
-		if player.held == "hammer":
-			# The hammer is a tool; keep it.
-			GameState.set_progress("boat_hull", true)
-			Sfx.play_3d("fix", global_position, 3.0)
-			NoiseBus.emit_noise(global_position, 1.4, "player")
-			GameState.mark_activity(global_position)
-			GameState.say("BANG BANG BANG. The hull is sealed... and he heard that.")
-		return
-	if not p.boat_fuel:
-		if player.held == "fuel":
-			use_item(player, "boat_fuel", "The tank is full.")
+	if not GameState.route_ready(route):
+		try_step(player)
 		return
 	GameState.say("Come on... come on...")
-	start_sequence("Engine starting", GameState.by_difficulty(6.0, 8.0, 10.0), 1.0, 2.2, 5.0, "engine")
+	Sfx.play_3d("motor_pull", global_position, 2.0)
+	start_sequence("Engine starting", GameState.by_difficulty(8.0, 10.0, 12.0), 1.0, 2.2, 5.0, "engine")
 
 
 func _leave_message() -> String:
@@ -90,4 +82,5 @@ func _leave_message() -> String:
 
 
 func _on_complete() -> void:
+	position = _rest
 	GameState.escaped.emit("boat")

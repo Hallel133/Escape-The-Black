@@ -1,5 +1,6 @@
-"""The caveman: a hunched, primal cannibal with a horned skull mask, fur pelts,
-dreadlocks and a bone club. Rigged and animated in code.
+"""The caveman: a hunched, wiry, muscled primal cannibal with a horned skull
+mask, dark brown fur pelts, a matted beard and dreadlocks, and a spiked
+hardwood club. Rigged and animated in code.
 
 Faces -Y in Blender (+Z in Godot). Animations: idle, walk, run, search,
 stunned (all looping) and attack.
@@ -54,31 +55,84 @@ def V(name):
 # --- mesh -------------------------------------------------------------------
 
 def body_mesh(coll):
-    names = ["pelvis", "spine", "chest", "neck", "head",
-             "hip.L", "knee.L", "ankle.L", "toe.L", "hip.R", "knee.R", "ankle.R", "toe.R",
-             "shoulder.L", "elbow.L", "wrist.L", "hand.L", "shoulder.R", "elbow.R", "wrist.R", "hand.R"]
-    idx = {n: i for i, n in enumerate(names)}
-    radii = {
-        "pelvis": (0.21, 0.16), "spine": (0.23, 0.17), "chest": (0.31, 0.23), "neck": (0.115, 0.11), "head": (0.1, 0.1),
-        "hip.L": 0.15, "knee.L": 0.09, "ankle.L": 0.065, "toe.L": (0.065, 0.04),
-        "shoulder.L": 0.125, "elbow.L": 0.085, "wrist.L": 0.06, "hand.L": (0.08, 0.045),
-    }
-    for k in list(radii):
-        if k.endswith(".L"):
-            radii[k[:-2] + ".R"] = radii[k]
-    edges = [("pelvis", "spine"), ("spine", "chest"), ("chest", "neck"), ("neck", "head")]
-    for s in ("L", "R"):
-        edges += [("pelvis", "hip." + s), ("hip." + s, "knee." + s), ("knee." + s, "ankle." + s), ("ankle." + s, "toe." + s),
-                  ("chest", "shoulder." + s), ("shoulder." + s, "elbow." + s), ("elbow." + s, "wrist." + s), ("wrist." + s, "hand." + s)]
-    body = skin_object("caveman_body", [J[n] for n in names], [(idx[a], idx[b]) for a, b in edges],
-                       [radii[n] for n in names], subdiv=2, coll=coll)
-    # Lean, ropey look: pull the belly in a bit and push the shoulders up.
-    for v in body.data.vertices:
-        if 1.05 < v.co.z < 1.3 and abs(v.co.x) < 0.2:
-            v.co.y += 0.025
-        if 1.42 < v.co.z < 1.6 and abs(v.co.x) > 0.12:
-            v.co.z += 0.03
-    body.data.update()
+    """One skin-modifier network: torso, clavicles, muscled limbs, hands with
+    fingers, feet with toes. Joint positions match the rig, so the existing
+    animations still fit; the extra nodes only shape the muscles."""
+    nodes, radii, edges = [], [], []
+
+    def node(pos, r):
+        nodes.append(tuple(pos))
+        radii.append(r)
+        return len(nodes) - 1
+
+    def link(*ids):
+        for a, b in zip(ids, ids[1:]):
+            edges.append((a, b))
+
+    def L(a, b, t, off=(0, 0, 0)):
+        return V(a).lerp(V(b), t) + Vector(off)
+
+    # Torso: narrow waist, deep ribcage, broad upper chest.
+    pelvis = node(V("pelvis") + Vector((0, 0, -0.02)), 0.18)
+    waist = node(L("pelvis", "spine", 0.6, (0, 0.01, 0)), 0.155)
+    ribs = node(V("spine") + Vector((0, -0.01, 0.02)), 0.2)
+    chest = node(V("chest") + Vector((0, 0.01, -0.02)), 0.235)
+    neck_base = node(L("chest", "neck", 0.6), 0.1)
+    neck = node(V("neck") + Vector((0, 0.0, 0.02)), 0.075)
+    head = node(V("head"), 0.07)
+    link(pelvis, waist, ribs, chest, neck_base, neck, head)
+
+    for s, x in (("L", 1), ("R", -1)):
+        # Clavicle and shoulder (deltoid).
+        clav = node(Vector((0.13 * x, -0.17, 1.5)), 0.065)
+        sh = node(V("shoulder." + s) + Vector((0.01 * x, 0, 0.01)), 0.095)
+        link(chest, clav, sh)
+        # Upper arm: biceps bulge, then thins to the elbow.
+        bicep = node(L("shoulder." + s, "elbow." + s, 0.45, (0, -0.015, 0)), 0.078)
+        low_arm = node(L("shoulder." + s, "elbow." + s, 0.85), 0.058)
+        elbow = node(V("elbow." + s), 0.052)
+        fore = node(L("elbow." + s, "wrist." + s, 0.28, (0, 0.005, 0)), 0.066)
+        wrist = node(V("wrist." + s), 0.038)
+        link(sh, bicep, low_arm, elbow, fore, wrist)
+        # Hand: a flat palm, four fingers and a thumb, slightly curled.
+        d = (V("hand." + s) - V("wrist." + s)).normalized()
+        across = d.cross(Vector((x, 0, 0))).normalized()
+        palm = node(L("wrist." + s, "hand." + s, 0.5), 0.042)
+        knuckle = V("hand." + s)
+        link(wrist, palm)
+        for k in range(4):
+            off = (k - 1.5) * 0.024
+            base = knuckle + across * off
+            f1 = node(base, 0.017)
+            f2 = node(base + d * 0.045 + Vector((-0.012 * x, 0, 0)), 0.014)
+            f3 = node(base + d * 0.08 + Vector((-0.03 * x, 0, -0.005)), 0.011)
+            link(palm, f1, f2, f3)
+        t0 = node(L("wrist." + s, "hand." + s, 0.35) - across * 0.035 + Vector((-0.02 * x, 0, 0)), 0.018)
+        t1 = node(L("wrist." + s, "hand." + s, 0.75) - across * 0.06 + Vector((-0.03 * x, 0, 0)), 0.013)
+        link(wrist, t0, t1)
+        # Leg: glute, quad, knee, calf bulge at the back, ankle, heel, foot, toes.
+        hip = node(V("hip." + s), 0.125)
+        glute = node(V("hip." + s) + Vector((-0.01 * x, 0.07, -0.05)), 0.105)
+        link(pelvis, hip)
+        link(pelvis, glute)
+        quad = node(L("hip." + s, "knee." + s, 0.4, (0, -0.01, 0)), 0.11)
+        above_knee = node(L("hip." + s, "knee." + s, 0.85), 0.075)
+        knee = node(V("knee." + s), 0.066)
+        calf = node(L("knee." + s, "ankle." + s, 0.3, (0, 0.03, 0)), 0.078)
+        shin = node(L("knee." + s, "ankle." + s, 0.75), 0.05)
+        ankle = node(V("ankle." + s), 0.045)
+        link(hip, quad, above_knee, knee, calf, shin, ankle)
+        heel = node(V("ankle." + s) + Vector((0, 0.035, -0.06)), 0.04)
+        link(ankle, heel)
+        mid = node(L("ankle." + s, "toe." + s, 0.55, (0, 0, -0.035)), 0.05)
+        ball = node(V("toe." + s) + Vector((0, 0.03, 0.0)), 0.045)
+        link(ankle, mid, ball)
+        for k in range(4):
+            off = (k - 1.2) * 0.026 * x
+            t = node(V("toe." + s) + Vector((off, -0.035, -0.005)), 0.016 if k else 0.02)
+            link(ball, t)
+
+    body = skin_object("caveman_body", nodes, edges, radii, subdiv=2, coll=coll)
     box_uv(body, 0.5)
     return set_mat(body, lib_mat("lib_skin", "skin"))
 
@@ -150,11 +204,19 @@ def head_parts(coll):
         tooth = cylinder("cm_tooth", 0.006, 0.04, 6, coll, hc + Vector((x, -0.255 + abs(x) * 0.8, -0.13)), r2=0.0)
         tooth.rotation_euler = Euler((math.pi, 0, 0))
         parts.append(set_mat(tooth, bone))
+    # Matted beard hanging from under the mask's jaw.
+    for i in range(11):
+        x = (i - 5) * 0.016
+        root = hc + Vector((x, -0.17 + abs(x) * 0.6, -0.15))
+        length = 0.18 + 0.08 * math.cos(i * 1.3) - abs(x) * 0.8
+        pts = [tuple(root), tuple(root + Vector((x * 0.2, -0.02, -length * 0.5))), tuple(root + Vector((x * 0.4, 0.0, -length)))]
+        strand = tube("cm_beard", pts, [0.014, 0.012, 0.006], 6, coll, 2.0)
+        parts.append(set_mat(strand, hair))
     # Dreadlocks.
-    for i in range(16):
-        a = math.pi * (0.15 + 0.7 * i / 15)
+    for i in range(22):
+        a = math.pi * (0.1 + 0.8 * i / 21)
         root = hc + Vector((math.cos(a) * 0.12, 0.06 + math.sin(a) * 0.05, 0.08 - abs(math.cos(a)) * 0.05))
-        length = 0.35 + 0.15 * math.sin(i * 1.7)
+        length = 0.4 + 0.18 * math.sin(i * 1.7)
         pts = [tuple(root), tuple(root + Vector((math.cos(a) * 0.04, 0.06, -length * 0.5))), tuple(root + Vector((math.cos(a) * 0.07, 0.09, -length)))]
         lock = tube("cm_dread", pts, [0.018, 0.016, 0.01], 6, coll, 2.0)
         parts.append(set_mat(lock, hair))
@@ -190,9 +252,9 @@ def clothing(coll):
         t = r / (rings - 1)
         for k in range(segs):
             a = 2 * math.pi * k / segs
-            rx, ry = 0.2 + 0.17 * t, 0.17 + 0.13 * t
-            jag = 0.05 * math.sin(k * 3.1) if r == rings - 1 else 0.0
-            verts.append((math.cos(a) * rx, math.sin(a) * ry - 0.15, 1.6 - 0.2 * t + jag + (0.03 if math.sin(a) > 0 else 0.0) * t))
+            rx, ry = 0.15 + 0.13 * t, 0.13 + 0.1 * t
+            jag = 0.045 * math.sin(k * 3.1) if r == rings - 1 else 0.0
+            verts.append((math.cos(a) * rx, math.sin(a) * ry - 0.17, 1.6 - 0.13 * t + jag + (0.03 if math.sin(a) > 0 else 0.0) * t))
     for r in range(rings - 1):
         for k in range(segs):
             a = r * segs + k
@@ -203,9 +265,9 @@ def clothing(coll):
     parts.append(set_mat(mantle, fur))
     back = uv_sphere("cm_back_pelt", 1.0, 16, 10, coll)
     for v in back.data.vertices:
-        v.co = Vector((v.co.x * 0.26, v.co.y * 0.08, v.co.z * 0.26))
+        v.co = Vector((v.co.x * 0.2, v.co.y * 0.06, v.co.z * 0.2))
     back.data.update()
-    back.location = (0, 0.12, 1.3)
+    back.location = (0, 0.12, 1.34)
     back.rotation_euler = Euler((-0.35, 0, 0))
     box_uv(back, 0.4)
     parts.append(set_mat(back, fur))
@@ -250,8 +312,8 @@ def claws(coll):
 
 
 def club(coll):
-    """Heavy bone club studded with rusty spikes, held in the right hand."""
-    bone = lib_mat("lib_bone", "bone")
+    """Heavy dark hardwood club studded with rusty spikes, held in the right hand."""
+    bone = lib_mat("lib_club", "bark")
     grip = V("hand.R") + Vector((0, 0.0, 0.02))
     d = Vector((-0.08, -0.6, -0.4)).normalized()
     pts = [tuple(grip - d * 0.1 + Vector((0, 0, 0.0)))]

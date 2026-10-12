@@ -160,19 +160,30 @@ def campfire(coll):
         r = rock("fire_stone_%d" % k, k, coll, (0.22, 0.18, 0.14), 0.08, subdiv=2)
         r.location = (math.cos(a) * 0.85, math.sin(a) * 0.85, 0.06)
         parts.append(r)
-    bark = lib_mat("lib_bark", "bark")
-    for k in range(4):
-        a = math.pi * k / 4 + 0.3
-        d = Vector((math.cos(a), math.sin(a), 0))
-        log = tube("fire_log_%d" % k, [tuple(-d * 0.55 + Vector((0, 0, 0.06))), tuple(d * 0.55 + Vector((0, 0, 0.22)))], [0.07, 0.06], 8, coll, 1.0)
-        parts.append(set_mat(log, bark))
-    embers = color_mat("embers", (1.0, 0.2, 0.02), 0.9, emission=2.0)
+    charred = lib_mat("lib_charred", "charred")
+    # A teepee of charred logs over a bed of embers. The flames themselves are
+    # drawn in the game (assets/shaders/fire.gdshader).
+    for k in range(6):
+        a = 2 * math.pi * k / 6 + 0.2
+        foot = Vector((math.cos(a) * 0.5, math.sin(a) * 0.5, 0.05))
+        tip = Vector((math.cos(a) * 0.08, math.sin(a) * 0.08, 0.62))
+        log = tube("fire_log_%d" % k, [tuple(foot), tuple(foot.lerp(tip, 0.5)), tuple(tip)], [0.07, 0.065, 0.045], 10, coll, 1.2)
+        parts.append(set_mat(log, charred))
     for k in range(3):
-        flame = cylinder("flame_%d" % k, 0.22 - k * 0.05, 0.5 + k * 0.15, 7, coll, (0, 0, 0.35 + k * 0.08), r2=0.0)
-        flame.rotation_euler = Euler((0, 0, k * 0.6))
-        parts.append(set_mat(flame, color_mat("flame", (1.0, 0.35, 0.05), 1.0, emission=2.5)))
-    coal = cylinder("coals", 0.4, 0.06, 12, coll, (0, 0, 0.03))
-    parts.append(set_mat(coal, embers))
+        a = math.pi * k / 3 + 0.5
+        d = Vector((math.cos(a), math.sin(a), 0))
+        log = tube("fire_base_%d" % k, [tuple(-d * 0.6 + Vector((0, 0, 0.07))), tuple(d * 0.6 + Vector((0, 0, 0.09)))], [0.075, 0.07], 10, coll, 1.2)
+        parts.append(set_mat(log, charred))
+    coal = cylinder("coals", 0.48, 0.05, 20, coll, (0, 0, 0.025))
+    box_uv(coal, 0.6)
+    parts.append(set_mat(coal, lib_mat("lib_embers", "embers")))
+    for k in range(14):
+        a = k * 2.4
+        r = 0.15 + 0.3 * ((k * 37) % 10) / 10
+        ember = cube("ember", (0.07, 0.06, 0.04), (math.cos(a) * r, math.sin(a) * r, 0.06), coll, 0.01)
+        ember.rotation_euler = Euler((0.3 * k, 0.2, a))
+        box_uv(ember, 0.2)
+        parts.append(set_mat(ember, lib_mat("lib_embers", "embers")))
     return join(parts, "campfire")
 
 
@@ -230,7 +241,10 @@ def build_all(coll):
     out.append(("standing_stone", standing_stone(coll)))
     out.append(("monolith", monolith(coll)))
     out.append(("log", log_prop(coll)))
-    out.append(("boat_wreck", boat_wreck(coll)))
+    wreck, patch, nails = boat_wreck(coll)
+    out.append(("boat_wreck", wreck))
+    out.append(("wreck_patch", patch))
+    out.append(("wreck_nails", nails))
     out.append(("flashlight", flashlight(coll)))
     return out
 
@@ -256,7 +270,8 @@ def boat_wreck(coll):
             # Bow rises.
             z += 0.35 * max(0.0, 0.25 - t) * 4 * (1 - math.sin(a) * 0.3)
             verts.append((x, y, z))
-    holes = [(5, 2), (6, 2), (6, 3), (9, 6), (10, 6)]
+    # One hole stove in on the port side (-X), up the side where you can see it.
+    holes = [(4, 1), (5, 0), (6, 0), (5, 1), (6, 1), (7, 1)]
     for i in range(sections):
         for j in range(per - 1):
             if (i, j) in holes:
@@ -324,12 +339,84 @@ def boat_wreck(coll):
         p.rotation_euler = Euler((0, 0, rnd.uniform(0, math.pi)))
         box_uv(p, 1.0)
         parts.append(set_mat(p, wood))
+    # Splintered plank ends sticking into the hole.
+    hole_edge = set()
+    for (i, j) in holes:
+        for (di, dj) in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            hole_edge.add((i + di, j + dj))
+    for (i, j) in sorted(hole_edge):
+        a = i * per + j
+        if a >= len(verts):
+            continue
+        base = Vector(verts[a])
+        inward = (Vector((0, base.y, depth)) - base).normalized()
+        for k in range(2):
+            tip = base + inward * rnd.uniform(0.08, 0.2) + Vector((0, rnd.uniform(-0.12, 0.12), rnd.uniform(-0.08, 0.08)))
+            sp = tube("wreck_shard", [tuple(base), tuple(tip)], [0.025, 0.003], 4, coll, 1.0, cap=False)
+            parts.append(set_mat(sp, wood))
+    parts += outboard_motor(coll, Vector((0, length / 2 + 0.08, 0.8)))
     wreck = join(parts, "boat_wreck")
-    # Beached: rolled onto its side a little.
-    wreck.rotation_euler = Euler((0, 0.22, 0))
+
+    # Patch (planks over the hole) and its nails, in the hull's own shape.
+    def lift(v, amount):
+        v = Vector(v)
+        c = Vector((0, v.y, depth))
+        return v + (v - c).normalized() * amount
+    pv, pf, pu = [], [], []
+    for (i, j) in holes:
+        a = i * per + j
+        quad = [verts[a], verts[a + 1], verts[a + per + 1], verts[a + per]]
+        base = len(pv)
+        pv += [lift(q, 0.06) for q in quad]
+        pf.append((base, base + 1, base + 2, base + 3))
+        pu += [(0, 0), (0, 0.5), (0.5, 0.5), (0.5, 0)]
+    patch = mesh_object("wreck_patch", pv, pf, coll, pu, smooth=False)
+    sol = patch.modifiers.new("Solidify", "SOLIDIFY")
+    sol.thickness = 0.04
+    realize(patch)
+    box_uv(patch, 0.8)
+    set_mat(patch, lib_mat("lib_planks_fresh", "planks"))
+    nails = []
+    nail_mat = color_mat("nail", (0.55, 0.55, 0.58), 0.3, 0.9)
+    for (i, j) in holes:
+        a = i * per + j
+        for corner in (verts[a], verts[a + per + 1]):
+            p = lift(corner, 0.11)
+            n = cylinder("nail", 0.012, 0.03, 6, coll, tuple(p))
+            nails.append(set_mat(n, nail_mat))
+    nails_obj = join(nails, "wreck_nails")
+    # Beached: rolled onto its side a little (same for all three).
     from common import apply_transform
-    apply_transform(wreck)
-    return wreck
+    for o in (wreck, patch, nails_obj):
+        o.rotation_euler = Euler((0, 0.3, 0))
+        apply_transform(o)
+    return [wreck, patch, nails_obj]
+
+
+def outboard_motor(coll, mount):
+    """Old outboard motor clamped to the transom (pointing aft = +Y)."""
+    grey = color_mat("motor_grey", (0.16, 0.17, 0.18), 0.45, 0.6)
+    rust = lib_mat("lib_rust_metal", "rust_metal")
+    cowl = cube("motor_cowl", (0.34, 0.42, 0.4), tuple(mount + Vector((0, 0.18, 0.3))), coll, 0.06)
+    box_uv(cowl, 0.5)
+    set_mat(cowl, rust)
+    cap = cube("motor_cap", (0.3, 0.38, 0.08), tuple(mount + Vector((0, 0.18, 0.53))), coll, 0.03)
+    set_mat(cap, grey)
+    shaft = tube("motor_shaft", [tuple(mount + Vector((0, 0.2, 0.1))), tuple(mount + Vector((0, 0.2, -0.75)))], [0.05, 0.045], 10, coll)
+    set_mat(shaft, grey)
+    gear = tube("motor_gear", [tuple(mount + Vector((0, 0.05, -0.8))), tuple(mount + Vector((0, 0.4, -0.8)))], [0.07, 0.04], 10, coll)
+    set_mat(gear, grey)
+    parts = [cowl, cap, shaft, gear]
+    for k in range(3):
+        a = 2 * math.pi * k / 3
+        blade = cube("motor_blade", (0.03, 0.02, 0.16), tuple(mount + Vector((math.cos(a) * 0.08, 0.42, -0.8 + math.sin(a) * 0.08))), coll, 0.005)
+        blade.rotation_euler = Euler((0, a, 0.4))
+        parts.append(set_mat(blade, grey))
+    tiller = tube("motor_tiller", [tuple(mount + Vector((0, 0.0, 0.25))), tuple(mount + Vector((0.05, -0.6, 0.35)))], [0.025, 0.02], 8, coll)
+    parts.append(set_mat(tiller, color_mat("rubber", (0.04, 0.04, 0.04), 0.9)))
+    clamp = cube("motor_clamp", (0.2, 0.12, 0.2), tuple(mount + Vector((0, -0.02, 0.0))), coll, 0.01)
+    parts.append(set_mat(clamp, grey))
+    return parts
 
 
 def flashlight(coll):

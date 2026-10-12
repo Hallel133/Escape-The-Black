@@ -1,12 +1,34 @@
 extends Node
 ## Procedural sound effects. Every sound is synthesized at startup into an
-## AudioStreamWAV, so the project ships without audio files.
-## Swap any entry in `_streams` for a real recording later.
+## AudioStreamWAV. Swap any entry in `_streams` for a real recording later.
+## The narrator's lines are pre-rendered (tools/audio/make_voice.py) into
+## assets/audio/voice/<id>.ogg and played with voice().
 
 const RATE := 22050
+const VOICE_DIR := "res://assets/audio/voice/"
+## Narrator lines (the subtitles; the .ogg files say the same thing).
+const VOICE := {
+	"intro_storm": "The storm broke the mast, three nights ago.",
+	"intro_sea": "And the sea... finally gave up on you.",
+	"intro_alive": "Still alive.",
+	"intro_hum": "Someone is humming. Somewhere in the trees.",
+	"intro_boat": "The hull is holed. The old motor is dry. But she could float again.",
+	"intro_torch": "A flashlight.",
+	"intro_title": "Five days. Find a way off this island... before he finds you.",
+	"end_boat": "The engine coughs, catches, and roars. You don't look back. Behind you, across the water, someone is still humming.",
+	"end_radio": "Searchlights cut through the black. Hands pull you up, into the wind and the noise. Below, a figure in a bone mask watches you go.",
+	"end_aliens": "The stones sing, and the sky answers. You rise into the light. Whatever came for you... it was not human.",
+	"end_fate": "The leaf burns gold. A fishing boat's lamp sweeps the beach, and finds you. You never learn why the island let you go.",
+	"end_doom": "The leaf turned black in your hand. You never heard him coming.",
+	"end_gameover": "Five days. Five chances. The fire is lit... and he is humming.",
+	"faint": "Your legs give way. The black closes in.",
+	"end_raft": "The breakers let you go, and the tarp fills with wind. On the beach, a shape wades into the surf after you... and stops.",
+	"end_beacon": "The old light burns again. A ship's boat grinds onto the sand, and strong hands pull you aboard. Behind you, the lamp gutters out... and the humming starts again.",
+}
 
 var _streams := {}
 var _rng := RandomNumberGenerator.new()
+var _voice: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -21,6 +43,33 @@ func has(name: String) -> bool:
 
 func get_stream(name: String) -> AudioStream:
 	return _streams.get(name)
+
+
+## Plays a narrator line and returns how long it lasts (0 if the file is
+## missing). A new line cuts off the previous one.
+func voice(id: String, volume_db := 1.0) -> float:
+	var path: String = VOICE_DIR + id + ".ogg"
+	if not ResourceLoader.exists(path):
+		return 0.0
+	var stream := load(path) as AudioStream
+	if stream == null:
+		return 0.0
+	if _voice == null:
+		_voice = AudioStreamPlayer.new()
+		add_child(_voice)
+	_voice.stream = stream
+	_voice.volume_db = volume_db
+	_voice.play()
+	return stream.get_length()
+
+
+func stop_voice() -> void:
+	if _voice:
+		_voice.stop()
+
+
+func voice_text(id: String) -> String:
+	return VOICE.get(id, "")
 
 
 ## Plays a non-positional sound (UI, heartbeat, stingers).
@@ -100,6 +149,14 @@ func _build_all() -> void:
 	_streams["click"] = _wav(_click())
 	_streams["leaf"] = _wav(_leaf())
 	_streams["roar"] = _wav(_roar())
+	_streams["fire"] = _wav(_fire(), true)
+	_streams["rotor"] = _wav(_rotor(), true)
+	_streams["ufo"] = _wav(_ufo(), true)
+	_streams["motor_pull"] = _wav(_motor_pull())
+	_streams["growl"] = _wav(_growl())
+	_streams["eat"] = _wav(_eat())
+	_streams["hurt"] = _wav(_hurt())
+	_streams["splash"] = _wav(_splash())
 
 
 func _wav(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:
@@ -380,4 +437,112 @@ func _roar() -> PackedFloat32Array:
 		lp = lerpf(lp, saw + _noise() * 0.5, 0.25)
 		var env := clampf(t * 6.0, 0.0, 1.0) * exp(-t * 1.1)
 		b[i] = lp * env * 0.9
+	return b
+
+
+## Campfire: a low roar with random crackles and pops.
+func _fire() -> PackedFloat32Array:
+	var b := _buf(2.0)
+	var lp := 0.0
+	for i in b.size():
+		lp = lerpf(lp, _noise(), 0.03)
+		b[i] = lp * 0.8
+	for k in 46:
+		var at := _rng.randi_range(0, b.size() - 600)
+		var amp := _rng.randf_range(0.15, 0.75)
+		var n := _rng.randi_range(30, 500)
+		for j in n:
+			b[at + j] += _noise() * amp * exp(-float(j) / (n * 0.2))
+	return b
+
+
+## Helicopter rotor: 11 blade thumps a second over a turbine whine.
+func _rotor() -> PackedFloat32Array:
+	var b := _buf(1.0)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		lp = lerpf(lp, _noise(), 0.12)
+		var ph := fmod(t * 11.0, 1.0)
+		var thump := exp(-ph * 8.0)
+		b[i] = lp * thump * 1.3 + sin(TAU * 55.0 * t) * thump * 0.35 + sin(TAU * 660.0 * t) * 0.025
+	return b
+
+
+## Alien craft: a deep pulsing drone and a wavering, theremin-like tone.
+func _ufo() -> PackedFloat32Array:
+	var b := _buf(2.0)
+	var phase := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		phase += (600.0 + 90.0 * sin(TAU * 0.5 * t)) / RATE
+		var drone := (sin(TAU * 70.0 * t) + 0.6 * sin(TAU * 105.0 * t)) * (0.7 + 0.3 * sin(TAU * 4.0 * t))
+		b[i] = drone * 0.28 + sin(TAU * phase) * 0.12 + sin(TAU * phase * 2.01) * 0.03
+	return b
+
+
+## Starter cord: a zip of rope and a few sputters.
+func _motor_pull() -> PackedFloat32Array:
+	var b := _buf(1.3)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		if t < 0.35:
+			lp = lerpf(lp, _noise(), 0.2 + t)
+			b[i] = lp * sin(PI * t / 0.35) * 0.7
+	for at: float in [0.45, 0.7, 0.85, 1.05]:
+		for i in range(int(at * RATE), mini(b.size(), int((at + 0.12) * RATE))):
+			var t := float(i) / RATE - at
+			lp = lerpf(lp, (1.0 if fmod(t * 30.0, 1.0) < 0.4 else -0.6) + _noise() * 0.5, 0.1)
+			b[i] += lp * exp(-t * 18.0) * 0.8
+	return b
+
+
+## Empty stomach: a low, bubbling gurgle.
+func _growl() -> PackedFloat32Array:
+	var b := _buf(1.5)
+	var phase := 0.0
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		phase += (95.0 + 40.0 * sin(t * 9.0) + 25.0 * sin(t * 23.0)) / RATE
+		lp = lerpf(lp, _noise(), 0.05)
+		var env := sin(PI * t / 1.5) * (0.6 + 0.4 * sin(t * 31.0))
+		b[i] = (sin(TAU * phase) * 0.6 + lp * 2.0) * env * 0.5
+	return b
+
+
+## Eating: three wet crunches.
+func _eat() -> PackedFloat32Array:
+	var b := _buf(0.9)
+	for hit: float in [0.0, 0.3, 0.6]:
+		var lp := 0.0
+		for i in range(int(hit * RATE), mini(b.size(), int((hit + 0.2) * RATE))):
+			var t := float(i) / RATE - hit
+			lp = lerpf(lp, _noise(), 0.5)
+			b[i] += lp * exp(-t * 22.0) * 0.8
+	return b
+
+
+## Taking damage: a dull thud and a pained exhale.
+func _hurt() -> PackedFloat32Array:
+	var b := _buf(0.6)
+	var phase := 0.0
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		phase += (150.0 - 70.0 * t) / RATE
+		lp = lerpf(lp, _noise(), 0.15)
+		b[i] = sin(TAU * phase) * exp(-t * 6.0) * 0.5 + lp * exp(-t * 4.0) * 0.6 + sin(TAU * 60.0 * t) * exp(-t * 25.0) * 0.6
+	return b
+
+
+## A boat sliding into the water.
+func _splash() -> PackedFloat32Array:
+	var b := _buf(1.6)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		lp = lerpf(lp, _noise(), 0.35)
+		b[i] = lp * (exp(-t * 3.0) * clampf(t * 20.0, 0.0, 1.0)) * 0.7
 	return b

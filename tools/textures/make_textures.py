@@ -87,7 +87,37 @@ def grass():
     save_normal("grass", fine * 0.6 + blades * 0.4, 2.0)
 
 
+PHOTO_FLOOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "source", "forest_floor_photo.webp")
+
+
+def make_tileable(arr, blend=0.18):
+    """Seamless tiling: blend the image with a half-offset copy of itself,
+    keeping the original in the middle and the (seam-free) shifted copy at the edges."""
+    h, w = arr.shape[:2]
+    shifted = np.roll(np.roll(arr, h // 2, axis=0), w // 2, axis=1)
+    yy = np.abs(np.linspace(-1, 1, h))[:, None]
+    xx = np.abs(np.linspace(-1, 1, w))[None, :]
+    edge = np.maximum(yy, xx)
+    m = np.clip((1.0 - edge) / blend, 0, 1)[..., None]
+    return arr * m + shifted * (1 - m)
+
+
 def forest_floor():
+    if os.path.exists(PHOTO_FLOOR):
+        # Photo of wet leaf litter (supplied with the game's art), made tileable.
+        img = Image.open(PHOTO_FLOOR).convert("RGB")
+        side = min(img.size)
+        img = img.crop(((img.width - side) // 2, (img.height - side) // 2, (img.width + side) // 2, (img.height + side) // 2))
+        img = img.resize((1024, 1024), Image.LANCZOS)
+        arr = np.asarray(img).astype(np.float32) / 255.0
+        arr = make_tileable(arr, 0.35)
+        arr = np.clip(arr ** 0.85 * 1.15, 0, 1)  # lift the very dark photo a little
+        Image.fromarray((arr * 255).astype(np.uint8)).save(os.path.join(OUT, "forest_floor.png"), optimize=True)
+        lum = arr.mean(axis=2)
+        lum = (lum - lum.min()) / (lum.max() - lum.min())
+        small = np.asarray(Image.fromarray((lum * 255).astype(np.uint8)).resize((SIZE, SIZE), Image.LANCZOS)) / 255.0
+        save_normal("forest_floor", small, 4.0)
+        return
     base = fbm(10, beta=2.2)
     litter = fbm(11, beta=0.6)
     h = base * 0.5 + litter * 0.5
@@ -442,11 +472,73 @@ def vines():
     save_rgba("vines", img)
 
 
+def charred():
+    cracks = ridged(230, beta=2.2) ** 5
+    grain = fbm(231, beta=1.4, ax=0.08, ay=1.0)
+    h = grain * 0.6 - cracks * 0.5 + 0.3
+    rgb = colorize(grain, [(0.0, (0.02, 0.02, 0.02)), (0.6, (0.07, 0.06, 0.05)), (1.0, (0.16, 0.14, 0.12))])
+    glow = np.clip((cracks - 0.25) * 3, 0, 1) * (fbm(232, beta=2.4) > 0.5)
+    rgb = lerp(rgb, np.array([0.9, 0.3, 0.05]), glow[..., None] * 0.8)
+    save_rgb("charred", rgb)
+    save_normal("charred", h, 6.0)
+
+
+def embers():
+    n = fbm(240, beta=1.8)
+    hot = np.clip((ridged(241, beta=2.0) - 0.55) * 3, 0, 1)
+    rgb = colorize(n, [(0.0, (0.03, 0.02, 0.02)), (1.0, (0.12, 0.09, 0.07))])
+    rgb = lerp(rgb, colorize(n, [(0.0, (0.7, 0.12, 0.02)), (1.0, (1.0, 0.55, 0.15))]), hot[..., None])
+    save_rgb("embers", rgb)
+
+
+def flame_noise():
+    """Greyscale tileable noise the fire shader scrolls upward."""
+    n = fbm(250, beta=1.6) * 0.6 + fbm(251, beta=1.0) * 0.4
+    save_rgb("flame_noise", np.dstack([n, n, n]))
+
+
+def rope():
+    """Twisted fibre rope: diagonal strands with fine fibres."""
+    y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    strands = 0.5 + 0.5 * np.sin((x * 6 + y * 10) * 2 * math.pi)
+    fibres = fbm(270, beta=1.2, ax=1.0, ay=0.15)
+    h = strands ** 0.6 * 0.75 + fibres * 0.25
+    rgb = colorize(fibres * 0.5 + strands * 0.5, [(0.0, (0.2, 0.15, 0.08)), (0.6, (0.42, 0.33, 0.2)), (1.0, (0.58, 0.48, 0.32))])
+    save_rgb("rope", shade(rgb, h, 0.45))
+    save_normal("rope", h, 5.0)
+
+
+def skin_detail():
+    """Extra skin relief: veins and old scars, baked into skin_n."""
+    pores = fbm(111, beta=0.7)
+    veins = ridged(260, beta=2.6, ax=0.5, ay=1.0) ** 12
+    scars = np.zeros((SIZE, SIZE))
+    rng = np.random.default_rng(261)
+    img = Image.new("L", (SIZE, SIZE), 0)
+    d = ImageDraw.Draw(img)
+    for _ in range(9):
+        x, y = rng.uniform(0, SIZE, 2)
+        a = rng.uniform(0, math.pi)
+        ln = rng.uniform(30, 90)
+        d.line([(x, y), (x + math.cos(a) * ln, y + math.sin(a) * ln)], fill=255, width=3)
+    scars = np.asarray(img.filter(ImageFilter.GaussianBlur(1.5))) / 255.0
+    h = pores * 0.5 + veins * 0.35 - scars * 0.4 + fbm(110, beta=2.0) * 0.3
+    save_normal("skin", h, 4.0)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     jobs = [grass, forest_floor, sand, rock, bark, palm_bark, planks, thatch, stone_wall,
             concrete, rust_metal, skin, fur, hair, bone, grass_blades, banana_leaf, bamboo, moss,
-            sail, vines]
+            sail, vines, charred, embers, flame_noise, rope]
+    # `make_textures.py rope bark` rebuilds only those.
+    only = sys.argv[1:]
+    if only:
+        for job in jobs:
+            if job.__name__ in only:
+                job()
+                print("texture:", job.__name__)
+        return 0
     for job in jobs:
         job()
         print("texture:", job.__name__)
@@ -454,6 +546,7 @@ def main():
     leaves("bush_leaves", 161, [(30, 52, 22), (45, 70, 28), (25, 45, 18)], count=90)
     frond("palm_frond", 170, (60, 95, 35), 30)
     frond("fern_frond", 171, (45, 85, 30), 22)
+    skin_detail()
     frond("tree_fern_frond", 172, (38, 78, 34), 34)
     leaves("fate_leaves", 173, [(230, 120, 30), (200, 40, 25), (250, 170, 60), (170, 30, 40)], count=80)
     leaves("kapok_leaves", 174, [(35, 62, 30), (50, 80, 35), (28, 48, 24), (60, 75, 30)], count=110)

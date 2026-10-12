@@ -20,6 +20,7 @@ var _buttons := [
 	{"label": "RUN", "action": "sprint", "anchor": Vector2(-235, -225), "r": 46.0},
 	{"label": "LIGHT", "action": "flashlight", "anchor": Vector2(-150, 160), "r": 38.0},
 	{"label": "II", "action": "pause", "anchor": Vector2(-55, 160), "r": 34.0},
+	{"label": "SWAP", "action": "swap", "anchor": Vector2(-250, 160), "r": 38.0, "needs": "two_hands"},
 ]
 
 
@@ -35,9 +36,14 @@ func _button_center(b: Dictionary) -> Vector2:
 	return Vector2(size.x + a.x, size.y + a.y if a.y < 0 else a.y)
 
 
+## Some buttons only show up once you can use them (SWAP needs the satchel).
+func _shown(b: Dictionary) -> bool:
+	return not b.has("needs") or bool(GameState.get(b.needs))
+
+
 func _button_at(pos: Vector2) -> int:
 	for i in _buttons.size():
-		if pos.distance_to(_button_center(_buttons[i])) <= _buttons[i].r:
+		if _shown(_buttons[i]) and pos.distance_to(_button_center(_buttons[i])) <= _buttons[i].r:
 			return i
 	return -1
 
@@ -116,6 +122,8 @@ func _draw() -> void:
 		draw_arc(hint, 80.0, 0, TAU, 40, Color(1, 1, 1, 0.12), 2.0)
 	for i in _buttons.size():
 		var b: Dictionary = _buttons[i]
+		if not _shown(b):
+			continue
 		var c := _button_center(b)
 		var held := _pressed.values().has(i)
 		draw_circle(c, b.r, Color(1, 1, 1, 0.22 if held else 0.1))

@@ -7,16 +7,20 @@ extends Interactable
 ##   vision   - you see where the items you still need are
 ##   gift     - a needed item drops from the branches
 ##   blessing - the island forgets you: he wanders off, +1 day
-##   curse    - the tree screams; he comes, and the dark deepens today
+##   curse    - the tree screams; he comes, the dark deepens today, and it
+##              burns you (-2 hearts)
+##   satchel  - the rarest leaf: it weaves itself into a satchel, so you can
+##              carry a second item
 
 ## [fate, weight]. Tune freely.
 const FATES := [
-	["escape", 10],
+	["escape", 8],
 	["doom", 15],
 	["vision", 25],
-	["gift", 25],
+	["gift", 22],
 	["blessing", 15],
 	["curse", 10],
+	["satchel", 5],
 ]
 
 var used := false
@@ -147,3 +151,12 @@ func apply_fate(fate: String) -> void:
 			if main:
 				main.apply_darkness()
 			GameState.say("The tree SCREAMS. Everything on the island heard it - and the dark closes in.")
+			Sfx.play("hurt", 0.0, 0.85)
+			GameState.hurt(4, "cursed")
+		"satchel":
+			GameState.two_hands = true
+			Sfx.play("win", -8.0, 1.3)
+			var how := "SWAP" if GameState.touch_mode else "Tab"
+			GameState.say("The leaf weaves itself into a satchel. You can carry two things now (%s swaps)." % how)
+			if player:
+				player.pocket_changed.emit(player.pocket)

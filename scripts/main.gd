@@ -10,6 +10,9 @@ var touch: TouchControls
 var debug_panel: DebugPanel
 var env: Environment
 var moon: DirectionalLight3D
+var survival: Survival
+## Ending cutscenes (tests turn them off to run the routes quickly).
+var play_endings := true
 var _busy := false
 
 
@@ -36,6 +39,12 @@ func _ready() -> void:
 	caveman.setup(player, island.waypoints)
 	caveman.caught_player.connect(_on_caught)
 	GameState.escaped.connect(_on_escaped)
+	GameState.fainted.connect(_on_fainted)
+
+	survival = Survival.new()
+	survival.name = "Survival"
+	add_child(survival)
+	survival.setup(player)
 
 	hud = Hud.new()
 	add_child(hud)
@@ -67,6 +76,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if GameState.escaped.is_connected(_on_escaped):
 		GameState.escaped.disconnect(_on_escaped)
+	if GameState.fainted.is_connected(_on_fainted):
+		GameState.fainted.disconnect(_on_fainted)
 
 
 func _build_environment() -> void:
@@ -190,11 +201,24 @@ func fate_doom() -> void:
 	tw.tween_method(func(y: float): player.set_look(y, 0.25), from_yaw, target, 0.35)
 	await get_tree().create_timer(0.9).timeout
 	Sfx.play("caught")
-	await hud.fade(1.0, 0.4)
+	if play_endings:
+		await play_ending("doom")
+	else:
+		await hud.fade(1.0, 0.4)
 	hud.show_end(false, "fate_doom")
 
 
 func _on_caught() -> void:
+	_lose_day(false)
+
+
+## Health ran out (starving, a fall, the fate tree's curse): you collapse.
+func _on_fainted(_reason: String) -> void:
+	_lose_day(true)
+
+
+## Caught or fainted: lose a day and wake up in his hut (or lose the game).
+func _lose_day(fainted: bool) -> void:
 	if _busy:
 		return
 	_busy = true
@@ -202,31 +226,55 @@ func _on_caught() -> void:
 	caveman.enabled = false
 	if touch:
 		touch.release_all()
-	# Make the player face him.
-	var to := caveman.global_position - player.global_position
-	player.set_look(atan2(-to.x, -to.z), 0.15)
-	Sfx.play("caught")
 	for s: EscapeStation in get_tree().get_nodes_in_group("stations"):
 		s.cancel_sequence()
-	await hud.fade(1.0, 0.5)
+	if fainted:
+		# The world tips over and goes dark.
+		player.force_unhide()
+		Sfx.play("hurt", 0.0, 0.8)
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(player.head, "rotation:z", 1.2, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(player.head, "position:y", 0.35, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		var line := Sfx.voice("faint")
+		hud.subtitle(Sfx.voice_text("faint"), maxf(line, 2.5))
+		await hud.fade(1.0, 1.6)
+		await get_tree().create_timer(maxf(0.0, line - 1.4)).timeout
+		player.head.rotation.z = 0.0
+	else:
+		# Make the player face him.
+		var to := caveman.global_position - player.global_position
+		player.set_look(atan2(-to.x, -to.z), 0.15)
+		Sfx.play("caught")
+		await hud.fade(1.0, 0.5)
 
 	var where := player.hidden_in.exit_point if player.hidden_in else player.global_position
 	if player.held != "":
 		island.spawn_pickup(player.held, where + Vector3(0, 0.05, 0))
 		player.set_held("")
+	if player.pocket != "":
+		island.spawn_pickup(player.pocket, where + Vector3(0.6, 0.05, 0.3))
+		player.set_pocket("")
 	GameState.day += 1
 	if GameState.day > GameState.MAX_DAYS:
 		GameState.day = GameState.MAX_DAYS
-		hud.show_end(false, "")
+		await _game_over()
 		return
 
 	var activity := GameState.last_activity_pos if GameState.last_activity_pos != Vector3.ZERO else where
 	island.add_learned_trap(activity)
 	player.respawn(island.player_spawn, island.player_spawn_yaw)
 	caveman.reset_to(island.far_waypoint(island.player_spawn))
+	island.spawn_food(GameState.run_seed + GameState.day * 7919)
+	if fainted:
+		GameState.set_health(6)
+		GameState.set_hunger(60.0)
+	elif GameState.health < 4:
+		GameState.set_health(4)
 	apply_darkness()
 	var days_left := GameState.MAX_DAYS - GameState.day + 1
 	var text := "He dragged you back to the hut. The black grows deeper.\nHe has set new traps where you were busy."
+	if fainted:
+		text = "You collapsed. He found you before dawn and dragged you back to his hut.\nHe has set new traps where you were busy."
 	if days_left == 1:
 		text = "This is your last chance."
 	hud.show_card("DAY %d" % GameState.day, text)
@@ -238,14 +286,36 @@ func _on_caught() -> void:
 	_busy = false
 
 
+## Out of days.
+func _game_over() -> void:
+	if play_endings:
+		await play_ending("gameover")
+	hud.show_end(false, "")
+
+
+## Runs an ending cutscene (scripts/intro/endings.gd) and waits for it.
+func play_ending(ending: String) -> void:
+	var cut := EndingCutscene.new()
+	cut.name = "Ending"
+	add_child(cut)
+	cut.setup(self)
+	cut.play(ending)
+	await cut.finished
+
+
 func _on_escaped(ending: String) -> void:
 	if _busy:
 		return
 	_busy = true
 	player.input_locked = true
 	caveman.enabled = false
-	Sfx.play("win")
-	await hud.fade(1.0, 1.5)
+	if touch:
+		touch.release_all()
+	Sfx.play("win", -6.0)
+	if play_endings:
+		await play_ending(ending)
+	else:
+		await hud.fade(1.0, 1.5)
 	hud.show_end(true, ending)
 
 

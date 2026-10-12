@@ -2,7 +2,7 @@ extends Node
 ## Captures frames from the opening cutscene (needs a display / xvfb).
 ##   godot --path . res://tests/intro_shots.tscn -- <out_dir>
 
-const TIMES := [3.5, 9.6, 15.0, 20.5, 25.0, 30.5]
+const TIMES := [4.0, 11.5, 17.0, 22.5, 29.5, 35.8, 39.5, 46.0]
 
 
 func _ready() -> void:

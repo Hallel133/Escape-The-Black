@@ -368,6 +368,13 @@ func _play(name: String, speed := 1.0) -> void:
 		anim.play(name, 0.25)
 
 
+## Plays an animation directly (cutscenes, while the AI is off).
+func act(name: String, speed := 1.0) -> void:
+	_current_anim = ""
+	_attacking = 0.0
+	_play(name, speed)
+
+
 func play_attack() -> void:
 	_attacking = 1.2
 	_current_anim = "attack"

@@ -16,6 +16,13 @@ var _scenes := {}
 var _meshes := {}
 
 
+## The game's title lettering (assets/ui/logo.png, cut out of the key art by
+## tools/ui/extract_logo.py), or null if it hasn't been made yet.
+func logo() -> Texture2D:
+	var path := "res://assets/ui/logo.png"
+	return load(path) if ResourceLoader.exists(path) else null
+
+
 func tex(name: String) -> Texture2D:
 	var path := TEX_DIR + name + ".png"
 	return load(path) if ResourceLoader.exists(path) else null
@@ -98,9 +105,11 @@ func lib(name: String) -> Material:
 		"lib_skin":
 			return surface("skin", Color(0.82, 0.8, 0.78), 0.75)
 		"lib_fur":
-			return surface("fur", Color.WHITE, 1.0)
+			return surface("fur", Color(0.62, 0.44, 0.3), 1.0)
 		"lib_hair":
-			return surface("hair", Color.WHITE, 0.8)
+			return surface("hair", Color(0.8, 0.58, 0.4), 0.8)
+		"lib_club":
+			return surface("bark", Color(0.9, 0.64, 0.44), 0.8)
 		"lib_leaves":
 			return foliage("leaves", 0.08, 9.0)
 		"lib_bush_leaves":
@@ -136,9 +145,30 @@ func lib(name: String) -> Material:
 		"lib_fate_leaves":
 			return foliage("fate_leaves", 0.05, 8.0, Color.WHITE, 0.9)
 		"lib_sail":
-			var sail := surface("sail", Color.WHITE, 0.95).duplicate() as StandardMaterial3D
-			sail.cull_mode = BaseMaterial3D.CULL_DISABLED
-			return sail
+			if not _materials.has("lib_sail"):
+				var sail := surface("sail", Color.WHITE, 0.95).duplicate() as StandardMaterial3D
+				sail.cull_mode = BaseMaterial3D.CULL_DISABLED
+				_materials["lib_sail"] = sail
+			return _materials["lib_sail"]
+		"lib_thatch":
+			return surface("thatch", Color.WHITE, 0.95)
+		"lib_planks_grey":
+			return surface("planks", Color(0.78, 0.76, 0.72), 0.85)
+		"lib_rope":
+			return surface("rope", Color.WHITE, 0.95)
+		"lib_planks_fresh":
+			return surface("planks", Color(1.35, 1.2, 1.0), 0.8)
+		"lib_charred":
+			return surface("charred", Color.WHITE, 0.95)
+		"lib_embers":
+			if not _materials.has("lib_embers"):
+				var e := surface("embers", Color.WHITE, 0.9).duplicate() as StandardMaterial3D
+				e.emission_enabled = true
+				e.emission_texture = tex("embers")
+				e.emission = Color(1.0, 0.45, 0.15)
+				e.emission_energy_multiplier = 2.2
+				_materials["lib_embers"] = e
+			return _materials["lib_embers"]
 	return null
 
 

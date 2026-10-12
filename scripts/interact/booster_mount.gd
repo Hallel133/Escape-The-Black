@@ -18,7 +18,7 @@ func setup() -> BoosterMount:
 func get_prompt(player: Player) -> String:
 	if GameState.progress.radio_booster:
 		return ""
-	return "Install Signal Booster" if player.held == "booster" else "Empty mount - needs Signal Booster"
+	return "Install Signal Booster" if player.held == "booster" else "Empty mount - needs a Signal Booster"
 
 
 func interact(player: Player) -> void:

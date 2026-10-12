@@ -6,7 +6,7 @@ Run with Blender (any 4.2+ / 5.x):
     blender --background --python tools/blender/build_assets.py
 or with the pip `bpy` module:
     python tools/blender/build_assets.py [group ...]
-Groups: vegetation props items caveman (default: all).
+Groups: vegetation props items caveman buildings vehicles (default: all).
 """
 import os
 import sys
@@ -17,7 +17,7 @@ import bpy  # noqa: E402
 
 import common  # noqa: E402
 
-GROUPS = ["vegetation", "props", "items", "caveman"]
+GROUPS = ["vegetation", "props", "items", "caveman", "buildings", "vehicles"]
 
 
 def build_vegetation(coll):
@@ -66,6 +66,25 @@ def build_items(coll):
     out = it.build_all(coll)
     for name, obj in out:
         common.export_glb([obj], "item_" + name)
+    food = it.build_food(coll)
+    for name, obj in food:
+        common.export_glb([obj], name)
+    return [o for _, o in out + food]
+
+
+def build_buildings(coll):
+    import buildings as b
+    out = b.build_all(coll)
+    for name, obj in out:
+        common.export_glb([obj], name)
+    return [o for _, o in out]
+
+
+def build_vehicles(coll):
+    import vehicles as v
+    out = v.build_all(coll)
+    for name, obj in out:
+        common.export_glb([obj], name)
     return [o for _, o in out]
 
 
