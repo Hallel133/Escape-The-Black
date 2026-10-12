@@ -29,6 +29,14 @@ var player_spawn_yaw := PI
 var caveman_spawn := Vector3.ZERO
 var waypoints: Array[Vector3] = []
 var dock_start_z := -55.0
+## The wrecked boat on the south beach, where day 1 starts.
+var wreck: Node3D
+var wreck_spawn := Vector3.ZERO
+var wreck_spawn_yaw := 0.0
+var fate_tree: FateTree
+## Named places for the debug panel's teleport list.
+var locations := {}
+var _clear_zones: Array = []  # [Vector2 center, float radius] kept free of trees
 
 var _noise := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
@@ -73,11 +81,14 @@ func build(run_seed: int) -> void:
 	_build_shed()
 	_build_bunker()
 	_build_crates()
+	_build_wreck()
+	_build_fate_tree()
 	_build_props()
 	_build_wild_hides()
 	_build_traps()
 	_build_waypoints()
 	_place_items()
+	_build_locations()
 	_bake_navigation()
 
 
@@ -565,7 +576,151 @@ func near_landmark(p: Vector2, extra: float, paths := true) -> bool:
 	for c: Vector2 in [Vector2(15, -25), Vector2(-15, 26), Vector2(48, -6)]:
 		if p.distance_to(c) < 2.5:
 			return true
+	for zone in _clear_zones:
+		if p.distance_to(zone[0]) < zone[1] + extra * 0.5:
+			return true
 	return false
+
+
+# --- the wreck (day 1 start) -------------------------------------------------
+
+func _build_wreck() -> void:
+	# Walk south from the hut to the waterline.
+	var x := 7.0
+	var z := 20.0
+	while z < 90.0 and height_at(x, z) > 0.45:
+		z += 0.5
+	var pos := Vector3(x, maxf(height_at(x, z), 0.0) - 0.1, z)
+	var yaw := PI + 0.35  # bow up the beach, towards the jungle
+	wreck = _model("boat_wreck", pos, yaw, 1.0, dyn)
+	if wreck == null:
+		wreck = Node3D.new()
+		dyn.add_child(wreck)
+		wreck.position = pos
+	_solid(pos, Vector3(1.9, 1.0, 5.0), yaw)
+	_clear_zones.append([Vector2(pos.x, pos.z), 7.0])
+	var stand := Vector2(x - 2.3, z - 3.0)
+	wreck_spawn = ground_v(stand) + Vector3(0, 0.1, 0)
+	wreck_spawn_yaw = 0.15
+	_spot(ground(x + 2.5, z - 2.0) + Vector3(0, 0.05, 0))
+
+
+## World position of a point given in the wreck's own space (bow = +Z).
+func wreck_point(local: Vector3) -> Vector3:
+	return wreck.global_transform * local
+
+
+# --- the fate tree -------------------------------------------------------------
+
+func _build_fate_tree() -> void:
+	var candidates: Array[Vector2] = []
+	for c: Vector2 in [Vector2(-20, 30), Vector2(20, -36), Vector2(-46, -18), Vector2(14, 24), Vector2(-28, -6), Vector2(36, -26)]:
+		if height_at(c.x, c.y) > 1.4 and not near_landmark(c, 4.0):
+			candidates.append(c)
+	if candidates.is_empty():
+		candidates.append(Vector2(-20, 30))
+	var c := candidates[_item_rng.randi() % candidates.size()]
+	var pos := ground_v(c)
+	_model("fate_tree", pos - Vector3(0, 0.2, 0), _item_rng.randf() * TAU)
+	var trunk := StaticBody3D.new()
+	trunk.collision_layer = 1
+	trunk.position = pos + Vector3(0, 2.0, 0)
+	nav.add_child(trunk)
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.9
+	shape.height = 4.0
+	cs.shape = shape
+	trunk.add_child(cs)
+	fate_tree = FateTree.new()
+	dyn.add_child(fate_tree)
+	fate_tree.position = pos
+	fate_tree.setup()
+	_clear_zones.append([c, 7.0])
+	locations["Fate tree"] = pos + Vector3(0, 0.1, 3.0)
+
+
+# --- item markers (fate vision, debug) -----------------------------------------
+
+## Items still needed for the route the player is closest to finishing.
+func missing_items() -> Array:
+	var p := GameState.progress
+	var routes := {
+		"boat": [] as Array,
+		"radio": [] as Array,
+		"ritual": [] as Array,
+	}
+	if not p.boat_planks:
+		routes.boat.append("planks")
+	if not p.boat_hull:
+		routes.boat.append("hammer")
+	if not p.boat_fuel:
+		routes.boat.append("fuel")
+	if not p.radio_battery:
+		routes.radio.append("battery")
+	if not p.radio_wire:
+		routes.radio.append("wire")
+	if not p.radio_booster:
+		routes.radio.append("booster")
+	for i in 3 - int(p.crystals):
+		routes.ritual.append("crystal")
+	var best: Array = routes.boat
+	for r in ["radio", "ritual"]:
+		if routes[r].size() < best.size():
+			best = routes[r]
+	return best
+
+
+## Beams of light over the given items (all items if `ids` is empty).
+## seconds <= 0 keeps them until clear_item_markers().
+func reveal_items(ids: Array, seconds: float) -> int:
+	var count := 0
+	for c in dyn.get_children():
+		if c is Pickup and not c.is_queued_for_deletion() and (ids.is_empty() or c.item_id in ids):
+			_marker(c.global_position, c.item_id, seconds)
+			count += 1
+	for c in nav.get_children():
+		if c is Crate and c.contents != "" and (ids.is_empty() or c.contents in ids):
+			_marker(c.global_position, c.contents + " (crate)", seconds)
+			count += 1
+	return count
+
+
+func clear_item_markers() -> void:
+	for m in get_tree().get_nodes_in_group("item_marker"):
+		m.queue_free()
+
+
+func _marker(pos: Vector3, label: String, seconds: float) -> void:
+	var root := Node3D.new()
+	root.add_to_group("item_marker")
+	add_child(root)
+	root.global_position = pos
+	var beam := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.08
+	cyl.bottom_radius = 0.2
+	cyl.height = 30.0
+	beam.mesh = cyl
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.75, 0.3, 0.35)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.disable_fog = true
+	beam.material_override = m
+	beam.position.y = 15.0
+	root.add_child(beam)
+	var text := Label3D.new()
+	text.text = GameState.item_name(label.get_slice(" ", 0)) + ("" if label.find(" ") < 0 else " (crate)")
+	text.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	text.no_depth_test = true
+	text.fixed_size = true
+	text.pixel_size = 0.0012
+	text.modulate = Color(1.0, 0.85, 0.5)
+	text.position.y = 1.6
+	root.add_child(text)
+	if seconds > 0.0:
+		get_tree().create_timer(seconds).timeout.connect(root.queue_free)
 
 
 func _build_wild_hides() -> void:
@@ -625,6 +780,19 @@ func _build_waypoints() -> void:
 	for p: Vector2 in pts:
 		waypoints.append(ground_v(p) + Vector3(0, 0.1, 0))
 	caveman_spawn = ground_v(CIRCLE + Vector2(6, 0)) + Vector3(0, 0.2, 0)
+
+
+func _build_locations() -> void:
+	locations["Hut"] = player_spawn
+	locations["Wreck"] = wreck_spawn
+	locations["Dock"] = Vector3(0, 1.0, dock_start_z - 6.0)
+	locations["Radio shack"] = ground_v(RADIO + Vector2(-4, 0)) + Vector3(0, 0.1, 0)
+	var t := ground_v(TOWER)
+	locations["Tower top"] = Vector3(t.x, t.y + 9.25, t.z - 0.4)
+	locations["Stone circle"] = ground_v(CIRCLE + Vector2(5, 0)) + Vector3(0, 0.1, 0)
+	locations["Lighthouse"] = ground_v(LIGHTHOUSE + Vector2(4, -4)) + Vector3(0, 0.1, 0)
+	locations["Shed"] = ground_v(SHED + Vector2(0, -4)) + Vector3(0, 0.1, 0)
+	locations["Bunker"] = ground_v(BUNKER + Vector2(5, 0)) + Vector3(0, 0.1, 0)
 
 
 ## A waypoint far from the player, used when a new day starts.

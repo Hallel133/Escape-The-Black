@@ -169,6 +169,8 @@ func _pick_waypoint() -> void:
 
 
 func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
+	if GameState.debug.freeze:
+		return
 	if not enabled or source == "caveman" or state == State.STUNNED or state == State.CHASE:
 		return
 	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3)
@@ -183,6 +185,10 @@ func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not enabled or player == null:
+		return
+	if GameState.debug.freeze:
+		velocity = Vector3.ZERO
+		_play("idle")
 		return
 	_say_t -= delta
 	_ignore_sight_t -= delta
@@ -243,7 +249,7 @@ func _update_chase(delta: float) -> void:
 		_go(target)
 
 	var flat_dist := Vector2(global_position.x - target.x, global_position.z - target.z).length()
-	if flat_dist < CATCH_DISTANCE + (0.4 if player.hidden_in else 0.0) and absf(global_position.y - target.y) < 1.8:
+	if flat_dist < CATCH_DISTANCE + (0.4 if player.hidden_in else 0.0) and absf(global_position.y - target.y) < 1.8 and not GameState.debug.god:
 		_catch()
 		return
 

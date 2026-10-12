@@ -95,6 +95,11 @@ func _build_all() -> void:
 	_streams["ambient"] = _wav(_ambient(), true)
 	_streams["win"] = _wav(_win())
 	_streams["fix"] = _wav(_fix())
+	_streams["thunder"] = _wav(_thunder())
+	_streams["breath"] = _wav(_breath())
+	_streams["click"] = _wav(_click())
+	_streams["leaf"] = _wav(_leaf())
+	_streams["roar"] = _wav(_roar())
 
 
 func _wav(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:
@@ -316,4 +321,63 @@ func _fix() -> PackedFloat32Array:
 		for i in range(int(hit * RATE), b.size()):
 			var t := float(i) / RATE - hit
 			b[i] += (sin(TAU * 420.0 * t) * 0.5 + _noise() * 0.5) * exp(-t * 35.0) * 0.6
+	return b
+
+
+func _thunder() -> PackedFloat32Array:
+	var b := _buf(3.0)
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var crack := _noise() * exp(-t * 9.0)
+		lp = lerpf(lp, _noise(), 0.02)
+		lp2 = lerpf(lp2, lp, 0.05)
+		var rumble := lp2 * 9.0 * exp(-t * 0.9) * (0.7 + 0.3 * sin(t * 11.0))
+		b[i] = clampf(crack * 0.7 + rumble, -1.0, 1.0)
+	return b
+
+
+func _breath() -> PackedFloat32Array:
+	var b := _buf(2.4)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		lp = lerpf(lp, _noise(), 0.12)
+		var env := maxf(0.0, sin(PI * fmod(t, 1.2) / 1.2)) * (1.0 if fmod(t, 1.2) < 0.7 else 0.5)
+		b[i] = lp * env * 0.9
+	return b
+
+
+func _click() -> PackedFloat32Array:
+	var b := _buf(0.06)
+	for i in b.size():
+		var t := float(i) / RATE
+		b[i] = (_noise() * 0.6 + sin(TAU * 2400.0 * t) * 0.4) * exp(-t * 120.0)
+	return b
+
+
+func _leaf() -> PackedFloat32Array:
+	var b := _buf(1.6)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		lp = lerpf(lp, _noise(), 0.3)
+		var rustle := lp * exp(-t * 6.0) * 0.6
+		var chime := (sin(TAU * 1318.5 * t) + sin(TAU * 1975.5 * t) * 0.6) * exp(-t * 2.2) * clampf(t * 8.0, 0.0, 1.0) * 0.25
+		b[i] = rustle + chime
+	return b
+
+
+func _roar() -> PackedFloat32Array:
+	var b := _buf(1.8)
+	var phase := 0.0
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		phase += (95.0 + 30.0 * sin(t * 7.0) - 25.0 * t) / RATE
+		var saw := fmod(phase, 1.0) * 2.0 - 1.0
+		lp = lerpf(lp, saw + _noise() * 0.5, 0.25)
+		var env := clampf(t * 6.0, 0.0, 1.0) * exp(-t * 1.1)
+		b[i] = lp * env * 0.9
 	return b

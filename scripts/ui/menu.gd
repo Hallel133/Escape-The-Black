@@ -1,7 +1,7 @@
 extends Control
 ## Main menu: play, difficulty, how to play, quit.
 
-const HOW_TO_PLAY := """You wake up in a hut on an island where time stopped long ago.
+const HOW_TO_PLAY := """Your broken boat washes up on an island where time stopped long ago.
 A caveman lives here. He eats anything that moves, breathes or lives - and he hears everything.
 
 Escape before day 5 ends. Choose one of three ways out:
@@ -12,6 +12,7 @@ Escape before day 5 ends. Choose one of three ways out:
 You can hold one item at a time. Dropping things, running, doors, cans and twigs all make noise.
 Hide in beds, lockers, barrels and bushes - if he didn't see you get in, he won't find you.
 A flare gun stuns him for a while. Each time he catches you, you lose a day.
+Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live with what it decides.
 
 PC: WASD move, mouse look, E / click use, G drop, F flashlight, Ctrl crouch, Shift run, Esc pause.
 Phone: left side moves, right side looks, buttons on the right."""

@@ -3,7 +3,7 @@
 A low-poly 3D survival horror game inspired by *Granny*, built with **Godot 4.4** (GDScript).
 Runs on PC, web and phones.
 
-You wake up in a hut on an island where nothing has changed for ages.
+Your broken boat washes up on an island where nothing has changed for ages.
 A **caveman** lives here: a hunched, primal cannibal who eats anything that moves, breathes or lives.
 He wears a horned skull mask with red eyes glowing through it, and carries a spiked bone club.
 He hunts by sound and sight.
@@ -31,6 +31,27 @@ Helpers:
 
 Items are placed at random every run. The key and the crowbar are always somewhere in the open.
 
+## The Fate Tree
+
+Somewhere deep in the jungle (a different spot every run) stands one ancient tree with glowing
+leaves and fireflies around it. You may pluck **one** leaf per game, and whatever it decides happens:
+
+| Fate | Chance | What happens |
+|---|---|---|
+| Escape | 10% | A ship's light finds you: special ending. |
+| Doom | 15% | He is suddenly right behind you. Eaten. Game over, no matter the day. |
+| Vision | 25% | Beams of light over the items you still need, for 75 s. |
+| Gift | 25% | The next item you need drops from the branches. |
+| Blessing | 15% | He wanders far away, and you get one more day. |
+| Curse | 10% | The tree screams: he comes running, and the dark deepens for the day. |
+
+Weights live in `FATES` in `scripts/interact/fate_tree.gd`.
+
+## Intro
+
+A ~30 s cutscene: the broken boat drifts ashore in a storm, you wake up in the wreck, find a
+flashlight and step onto the beach. Day 1 starts by the wreck. Any key or tap skips it.
+
 ## Controls
 
 | | PC / Web | Phone / tablet |
@@ -45,6 +66,14 @@ Items are placed at random every run. The key and the crowbar are always somewhe
 | Pause | Esc / P | II |
 
 Touch controls appear automatically on touch screens.
+
+### Debug mode (Konami code)
+
+Type **↑ ↑ ↓ ↓ ← → ← → B A** (in the menu or in game). On a phone: swipe up, up, down, down,
+left, right, left, right, then tap twice. Then press **F1** / **`** (or the **DBG** button) for the panel:
+god mode, freeze the caveman, noclip/fly, speed ×3, fullbright, show all items, skip the intro,
+give any item, teleport (including the Fate Tree), change the day, finish an escape route,
+summon/send away/stun the caveman, and trigger or force any Fate.
 
 ## Exporting
 
@@ -61,13 +90,15 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
 ## Tests
 
 ```bash
-# Headless smoke test: world build, items, caveman AI states, catch → next day, all 3 escapes.
+# Headless smoke test: world, forest species, intro skip, Konami/debug, caveman AI, catch → next day,
+# god mode, all 3 escapes, all 6 fates, one-leaf rule.
 godot --headless --path . --import
 godot --headless --path . res://tests/smoke_test.tscn
 
 # Screenshots from fixed viewpoints (needs a display / GPU, or xvfb-run)
 godot --path . res://tests/screenshots.tscn -- /tmp/shots          # desktop UI
 godot --path . res://tests/screenshots.tscn -- /tmp/shots touch    # phone UI
+godot --path . res://tests/intro_shots.tscn -- /tmp/intro          # frames from the intro
 ```
 
 ## Project layout
@@ -88,7 +119,9 @@ scripts/world/
 scripts/player/               first-person controller, touch controls
 scripts/enemy/caveman.gd      caveman AI state machine + animations
 scripts/interact/             pickups, doors, crates, hiding spots, traps, ladder, escape stations
-scripts/ui/                   HUD (prompts, journal, vignette, pause, end screens), main menu
+scripts/ui/                   HUD (prompts, journal, vignette, letterbox, pause, end screens), menu, debug panel
+scripts/intro/intro.gd        opening cutscene
+scripts/interact/fate_tree.gd the Fate Tree and its six outcomes
 scripts/main.gd               game loop: intro, caught → next day, endings
 tests/                        smoke test, screenshot tool, model gallery
 assets/textures/              generated textures (+ normal maps)

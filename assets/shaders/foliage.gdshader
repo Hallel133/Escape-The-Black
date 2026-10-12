@@ -8,6 +8,7 @@ uniform float alpha_cut = 0.45;
 uniform float sway = 0.06;
 uniform float sway_height = 4.0;
 uniform float roughness = 0.85;
+uniform float glow = 0.0;
 
 void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -23,6 +24,7 @@ void fragment() {
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	ROUGHNESS = roughness;
+	EMISSION = c.rgb * glow;
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}

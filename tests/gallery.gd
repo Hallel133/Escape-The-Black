@@ -29,7 +29,10 @@ func _ready() -> void:
 	cam.make_current()
 
 	await _row("vegetation", ["tree_jungle_0", "tree_jungle_1", "tree_jungle_2", "tree_palm_0", "tree_palm_1", "tree_dead_0"], 7.0, Vector3(17, 6, 24), Vector3(17, 4, 0))
+	await _row("forest_new", ["tree_jungle_3", "tree_kapok_0", "tree_banyan_0", "tree_mangrove_0", "tree_dead_1", "fate_tree"], 11.0, Vector3(27, 9, 34), Vector3(27, 5, 0))
+	await _row("forest_small", ["tree_fern_0", "banana_0", "bamboo_0", "fallen_log_0", "stump_0", "mushrooms_0"], 4.5, Vector3(11, 3.5, 10), Vector3(11, 1.5, 0))
 	await _row("small_plants", ["fern_0", "grass_0", "bush_0", "rock_0", "rock_1", "rock_2"], 3.0, Vector3(7.5, 2.2, 6), Vector3(7.5, 0.5, 0))
+	await _row("wreck", ["boat_wreck", "flashlight"], 4.0, Vector3(2, 3.5, 7), Vector3(2, 0.5, 0))
 	await _row("props", ["barrel", "crate", "skull_post", "bones", "campfire", "standing_stone", "monolith", "log"], 2.6, Vector3(9, 2.5, 7), Vector3(9, 1.0, 0))
 	await _row("items", ["item_hammer", "item_planks", "item_fuel", "item_battery", "item_wire", "item_booster", "item_crystal", "item_key", "item_crowbar", "item_flaregun"], 0.9, Vector3(4, 0.8, 2.2), Vector3(4, 0.1, 0))
 	await _caveman()

@@ -1,18 +1,20 @@
 extends Node3D
-## Game scene root: builds the island, player, Caveman and HUD, and runs the
-## day loop (caught -> lose a day -> wake up in the hut).
+## Game scene root: builds the island, player, caveman and HUD, plays the
+## intro, and runs the day loop (caught -> lose a day -> wake up in the hut).
 
 var island: Island
 var player: Player
 var caveman: Caveman
 var hud: Hud
 var touch: TouchControls
+var debug_panel: DebugPanel
 var env: Environment
 var moon: DirectionalLight3D
 var _busy := false
 
 
 func _ready() -> void:
+	add_to_group("main")
 	get_tree().paused = false
 	_build_environment()
 
@@ -24,7 +26,8 @@ func _ready() -> void:
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
-	player.respawn(island.player_spawn, island.player_spawn_yaw)
+	# Day 1 starts on the beach, by the wreck.
+	player.respawn(island.wreck_spawn, island.wreck_spawn_yaw)
 
 	caveman = Caveman.new()
 	caveman.name = "Caveman"
@@ -50,8 +53,15 @@ func _ready() -> void:
 	var ambient := Sfx.make_loop("ambient", audio, -8.0)
 	ambient.play()
 
-	_apply_darkness()
-	_intro()
+	debug_panel = DebugPanel.new()
+	add_child(debug_panel)
+	debug_panel.setup(self)
+
+	apply_darkness()
+	if GameState.skip_intro:
+		_intro()
+	else:
+		_cinematic_intro()
 
 
 func _exit_tree() -> void:
@@ -109,8 +119,15 @@ func _build_environment() -> void:
 	add_child(mi)
 
 
-## The island gets darker every day.
-func _apply_darkness() -> void:
+## The island gets darker every day (and the debug Fullbright switch undoes it).
+func apply_darkness() -> void:
+	if GameState.debug.fullbright:
+		env.fog_enabled = false
+		env.ambient_light_energy = 2.2
+		moon.light_energy = 1.2
+		player.flashlight.spot_range = 30.0
+		return
+	env.fog_enabled = true
 	var d := GameState.darkness()
 	env.fog_density = lerpf(0.022, 0.05, d)
 	env.ambient_light_energy = lerpf(0.55, 0.22, d)
@@ -122,13 +139,59 @@ func _intro() -> void:
 	_busy = true
 	player.input_locked = true
 	caveman.enabled = false
-	hud.show_card("DAY 1", "You wake up in a stranger's hut. Something outside is humming.\nFind a way off this island.")
+	hud.show_card("DAY 1", "You washed up on a strange island. Something in the trees is humming.\nFind a way off this island.")
 	await get_tree().create_timer(3.0).timeout
 	hud.hide_card()
 	await hud.fade(0.0, 1.2)
 	player.input_locked = false
 	caveman.enabled = true
 	_busy = false
+
+
+func _cinematic_intro() -> void:
+	_busy = true
+	player.input_locked = true
+	caveman.enabled = false
+	var intro := IntroCutscene.new()
+	intro.name = "Intro"
+	add_child(intro)
+	intro.setup(self)
+	intro.play()
+	await intro.finished
+	intro.queue_free()
+	GameState.say("Day 1. Find a way off this island before he finds you.")
+	player.input_locked = false
+	caveman.enabled = true
+	_busy = false
+
+
+## The fate tree's worst leaf: he is suddenly right behind you. No more days.
+func fate_doom() -> void:
+	if _busy:
+		return
+	_busy = true
+	player.input_locked = true
+	caveman.enabled = false
+	if touch:
+		touch.release_all()
+	player.force_unhide()
+	var behind := player.global_position + player.global_basis.z * 1.4
+	behind.y = island.height_at(behind.x, behind.z)
+	caveman.global_position = behind
+	var to := player.global_position - behind
+	caveman.rotation.y = atan2(to.x, to.z)
+	caveman.play_attack()
+	Sfx.play("roar", 4.0)
+	Sfx.play("stinger")
+	# Spin the player round to face him.
+	var from_yaw := player.rotation.y
+	var target := from_yaw + wrapf(atan2(to.x, to.z) - from_yaw, -PI, PI)
+	var tw := create_tween()
+	tw.tween_method(func(y: float): player.set_look(y, 0.25), from_yaw, target, 0.35)
+	await get_tree().create_timer(0.9).timeout
+	Sfx.play("caught")
+	await hud.fade(1.0, 0.4)
+	hud.show_end(false, "fate_doom")
 
 
 func _on_caught() -> void:
@@ -161,7 +224,7 @@ func _on_caught() -> void:
 	island.add_learned_trap(activity)
 	player.respawn(island.player_spawn, island.player_spawn_yaw)
 	caveman.reset_to(island.far_waypoint(island.player_spawn))
-	_apply_darkness()
+	apply_darkness()
 	var days_left := GameState.MAX_DAYS - GameState.day + 1
 	var text := "He dragged you back to the hut. The black grows deeper.\nHe has set new traps where you were busy."
 	if days_left == 1:

@@ -351,10 +351,102 @@ def grass_blades():
     save_rgba("grass_blades", img)
 
 
+def banana_leaf():
+    """Big tropical leaf: midrib along X, parallel veins, torn slits."""
+    W, H = SIZE * 2 * SS, SIZE // 2 * SS
+    clear = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    rng = np.random.default_rng(180)
+    cy = H / 2
+    top, bot = [], []
+    for i in range(41):
+        t = i / 40
+        w = math.sin(math.pi * min(1.0, t * 1.05)) ** 0.6 * H * 0.47
+        top.append((t * W, cy - w))
+        bot.append((t * W, cy + w))
+    mask = Image.new("L", (W, H), 0)
+    dm = ImageDraw.Draw(mask)
+    dm.polygon(top + bot[::-1], fill=255)
+    # Torn slits from the edge towards the midrib.
+    for _ in range(14):
+        x = rng.uniform(0.1, 0.95) * W
+        side = rng.choice([-1, 1])
+        dm.polygon([(x, cy + side * H * 0.5), (x + 6 * SS, cy + side * H * 0.5), (x + H * 0.2, cy + side * H * 0.08)], fill=0)
+    detail = Image.new("RGBA", (W, H), (52, 92, 30, 255))
+    d = ImageDraw.Draw(detail)
+    for i in range(70):
+        x = (i + 0.5) / 70 * W
+        col = (40, 75, 24, 255) if i % 2 else (62, 104, 36, 255)
+        d.line([(x, cy), (x + H * 0.25, cy - H * 0.5)], fill=col, width=SS * 2)
+        d.line([(x, cy), (x + H * 0.25, cy + H * 0.5)], fill=col, width=SS * 2)
+    d.line(top, fill=(120, 100, 40, 255), width=8 * SS)
+    d.line(bot, fill=(120, 100, 40, 255), width=8 * SS)
+    d.line([(0, cy), (W, cy)], fill=(150, 160, 90, 255), width=7 * SS)
+    img = Image.composite(detail, clear, mask)
+    save_rgba("banana_leaf", img)
+
+
+def bamboo():
+    xx = np.arange(SIZE)[None, :] / SIZE
+    yy = np.arange(SIZE)[:, None] / SIZE
+    streak = fbm(190, beta=1.4, ax=0.05, ay=1.0)
+    nodes = np.exp(-((yy * 3 % 1.0 - 0.5) ** 2) / 0.0006)
+    h = streak * 0.6 + 0.4 - nodes * 0.5
+    rgb = colorize(streak, [(0.0, (0.25, 0.3, 0.12)), (0.5, (0.42, 0.45, 0.2)), (1.0, (0.58, 0.55, 0.3))])
+    rgb *= 1 - nodes[..., None] * 0.45
+    rgb = lerp(rgb, np.array([0.3, 0.25, 0.12]), np.clip(fbm(191, beta=2.5) - 0.55, 0, 1)[..., None] * 1.5)
+    save_rgb("bamboo", rgb)
+    save_normal("bamboo", h, 4.0)
+
+
+def moss():
+    n = fbm(200, beta=1.6)
+    fine = fbm(201, beta=0.6)
+    h = n * 0.5 + fine * 0.5
+    rgb = colorize(h, [(0.0, (0.05, 0.08, 0.02)), (0.5, (0.14, 0.22, 0.06)), (1.0, (0.28, 0.36, 0.1))])
+    save_rgb("moss", rgb)
+    save_normal("moss", h, 5.0)
+
+
+def sail():
+    xx = np.arange(SIZE)[None, :]
+    yy = np.arange(SIZE)[:, None]
+    weave = (np.sin(xx * 0.9) * np.sin(yy * 0.9)) * 0.5 + 0.5
+    dirt = fbm(210, beta=2.4)
+    rgb = colorize(dirt, [(0.0, (0.35, 0.32, 0.26)), (0.6, (0.6, 0.56, 0.47)), (1.0, (0.72, 0.68, 0.58))])
+    rgb *= (0.88 + 0.12 * weave[..., None])
+    stains = np.clip((fbm(211, beta=2.8) - 0.6) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.25, 0.2, 0.13]), stains[..., None] * 0.6)
+    save_rgb("sail", rgb)
+    save_normal("sail", weave * 0.3 + dirt * 0.7, 1.5)
+
+
+def vines():
+    """Hanging vine strands with small leaves; strands run top to bottom."""
+    W, H = SIZE * SS, SIZE * SS
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    rng = np.random.default_rng(220)
+    for k in range(9):
+        x0 = (k + 0.5) / 9 * W + rng.uniform(-20, 20) * SS
+        pts = []
+        length = rng.uniform(0.6, 1.0) * H
+        for i in range(30):
+            t = i / 29
+            pts.append((x0 + math.sin(t * 6 + k) * 10 * SS, t * length))
+        d.line(pts, fill=(45, 50, 22, 255), width=3 * SS)
+        for i in range(0, 30, 2):
+            x, y = pts[i]
+            a = rng.uniform(0, 2 * math.pi)
+            col = (int(rng.uniform(35, 70)), int(rng.uniform(70, 110)), int(rng.uniform(20, 35)), 255)
+            d.polygon(leaf_poly(x, y, 22 * SS, 7 * SS, a, 6), fill=col)
+    save_rgba("vines", img)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     jobs = [grass, forest_floor, sand, rock, bark, palm_bark, planks, thatch, stone_wall,
-            concrete, rust_metal, skin, fur, hair, bone, grass_blades]
+            concrete, rust_metal, skin, fur, hair, bone, grass_blades, banana_leaf, bamboo, moss,
+            sail, vines]
     for job in jobs:
         job()
         print("texture:", job.__name__)
@@ -362,6 +454,9 @@ def main():
     leaves("bush_leaves", 161, [(30, 52, 22), (45, 70, 28), (25, 45, 18)], count=90)
     frond("palm_frond", 170, (60, 95, 35), 30)
     frond("fern_frond", 171, (45, 85, 30), 22)
+    frond("tree_fern_frond", 172, (38, 78, 34), 34)
+    leaves("fate_leaves", 173, [(230, 120, 30), (200, 40, 25), (250, 170, 60), (170, 30, 40)], count=80)
+    leaves("kapok_leaves", 174, [(35, 62, 30), (50, 80, 35), (28, 48, 24), (60, 75, 30)], count=110)
     print("texture: foliage atlases")
 
 

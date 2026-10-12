@@ -28,6 +28,23 @@ def build_vegetation(coll):
     for i, seed in enumerate((5, 9)):
         out.append(("tree_palm_%d" % i, v.palm("tree_palm_%d" % i, seed, coll)))
     out.append(("tree_dead_0", v.dead_tree("tree_dead_0", 41, coll)))
+    out.append(("tree_jungle_3", v.jungle_tree_vines("tree_jungle_3", 53, coll)))
+    out.append(("tree_jungle_4", v.jungle_tree_vines("tree_jungle_4", 61, coll)))
+    for i, seed in enumerate((71, 83)):
+        out.append(("tree_kapok_%d" % i, v.kapok("tree_kapok_%d" % i, seed, coll)))
+    out.append(("tree_banyan_0", v.banyan("tree_banyan_0", 97, coll)))
+    for i, seed in enumerate((101, 113)):
+        out.append(("tree_mangrove_%d" % i, v.mangrove("tree_mangrove_%d" % i, seed, coll)))
+    for i, seed in enumerate((127, 131)):
+        out.append(("tree_fern_%d" % i, v.tree_fern("tree_fern_%d" % i, seed, coll)))
+    for i, seed in enumerate((137, 139)):
+        out.append(("banana_%d" % i, v.banana_plant("banana_%d" % i, seed, coll)))
+    out.append(("bamboo_0", v.bamboo_cluster("bamboo_0", 149, coll)))
+    out.append(("tree_dead_1", v.dead_tree("tree_dead_1", 157, coll)))
+    out.append(("fallen_log_0", v.fallen_log("fallen_log_0", 163, coll)))
+    out.append(("stump_0", v.stump("stump_0", 167, coll)))
+    out.append(("mushrooms_0", v.glow_mushrooms("mushrooms_0", 173, coll)))
+    out.append(("fate_tree", v.fate_tree("fate_tree", coll)))
     out.append(("fern_0", v.fern("fern_0", 3, coll)))
     out.append(("grass_0", v.grass_clump("grass_0", 4, coll)))
     out.append(("bush_0", v.bush("bush_0", 6, coll)))

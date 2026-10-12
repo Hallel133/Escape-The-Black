@@ -148,6 +148,11 @@ func _physics_process(delta: float) -> void:
 		stamina = minf(1.0, stamina + delta / (3.0 if moving else 2.0))
 
 	var speed := CROUCH_SPEED if crouching else (SPRINT_SPEED if sprinting else WALK_SPEED)
+	if GameState.debug.fast:
+		speed *= 3.0
+	if GameState.debug.noclip:
+		_fly(input, speed * 2.5, delta)
+		return
 	var dir := (global_basis * Vector3(input.x, 0, input.y))
 	dir.y = 0
 	dir = dir.normalized() * input.length()
@@ -171,6 +176,18 @@ func _physics_process(delta: float) -> void:
 	_eye = lerpf(_eye, CROUCH_EYE if crouching else STAND_EYE, 10.0 * delta)
 	head.position.y = _eye + (sin(_step_t * TAU) * 0.035 if moving else 0.0)
 	_footsteps(delta, moving, speed)
+
+
+## Debug noclip: fly where the camera looks, through walls. Sprint = up, crouch = down.
+func _fly(input: Vector2, speed: float, delta: float) -> void:
+	var dir := camera.global_basis * Vector3(input.x, 0, input.y)
+	if Input.is_action_pressed("sprint"):
+		dir.y += 1.0
+	if crouching:
+		dir.y -= 1.0
+	global_position += dir.limit_length(1.0) * speed * delta
+	velocity = Vector3.ZERO
+	_last_safe = global_position
 
 
 func _footsteps(delta: float, moving: bool, speed: float) -> void:
@@ -202,6 +219,8 @@ func _update_focus() -> void:
 
 
 func _use() -> void:
+	if GameState.debug_panel_open:
+		return  # clicks belong to the debug panel
 	if hidden_in:
 		exit_hide()
 	elif focus and focus.get_prompt(self) != "":

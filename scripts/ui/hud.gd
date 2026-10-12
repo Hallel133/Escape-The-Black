@@ -20,6 +20,7 @@ const ENDINGS := {
 	"boat": ["YOU ESCAPED BY SEA", "The engine coughs, catches, roars. You don't look back.\nBehind you, across the water, someone is humming."],
 	"radio": ["RESCUED", "Searchlights cut through the black. Hands pull you aboard.\nOn the beach a figure in a bone mask watches you leave."],
 	"aliens": ["TAKEN", "The circle fills with light and the stones begin to sing.\nYou rise into the sky. Whatever answered your call... it was not human."],
+	"fate": ["SPARED BY FATE", "The leaf burns gold. A fishing boat's lamp sweeps the beach and finds you.\nYou never learn why the island let you go."],
 }
 
 var player: Player
@@ -46,6 +47,10 @@ var _pause_panel: Control
 var _end_panel: Control
 var _end_title: Label
 var _end_text: Label
+var _letterbox: Array[ColorRect] = []
+var _subtitle: Label
+var _sub_t := 0.0
+var cinematic := false
 var _msg_t := 0.0
 var _heart_t := 0.0
 
@@ -148,6 +153,24 @@ func _ready() -> void:
 	_card_text.offset_bottom = 120
 	_card_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+	for top: bool in [true, false]:
+		var bar := ColorRect.new()
+		bar.color = Color.BLACK
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.set_anchors_preset(Control.PRESET_TOP_WIDE if top else Control.PRESET_BOTTOM_WIDE)
+		bar.offset_top = 0 if top else -90
+		bar.offset_bottom = 90 if top else 0
+		bar.visible = false
+		add_child(bar)
+		_letterbox.append(bar)
+	_subtitle = _label(24, HORIZONTAL_ALIGNMENT_CENTER, self)
+	_subtitle.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_subtitle.offset_left = -560
+	_subtitle.offset_right = 560
+	_subtitle.offset_top = -86
+	_subtitle.offset_bottom = -40
+	_subtitle.add_theme_color_override("font_color", Color(0.9, 0.88, 0.8))
+	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_pause()
 	_build_end()
 	GameState.message.connect(_on_message)
@@ -255,6 +278,23 @@ func hide_card() -> void:
 	_card_text.visible = false
 
 
+## Letterbox bars and no gameplay HUD, for the intro.
+func set_cinematic(on: bool) -> void:
+	cinematic = on
+	_root.visible = not on
+	for bar in _letterbox:
+		bar.visible = on
+	if touch:
+		touch.visible = not on
+	if not on:
+		_subtitle.text = ""
+
+
+func subtitle(text: String, seconds := 3.5) -> void:
+	_subtitle.text = text
+	_sub_t = seconds
+
+
 func set_paused(p: bool) -> void:
 	if ended:
 		return
@@ -282,6 +322,10 @@ func show_end(won: bool, ending: String) -> void:
 		_end_title.text = info[0]
 		_end_title.add_theme_color_override("font_color", Color(0.9, 0.85, 0.6))
 		_end_text.text = "%s\n\nSurvived until day %d of %d (%s)." % [info[1], GameState.day, GameState.MAX_DAYS, GameState.DIFFICULTY_NAMES[GameState.difficulty]]
+	elif ending == "fate_doom":
+		_end_title.text = "EATEN"
+		_end_title.add_theme_color_override("font_color", Color(0.85, 0.1, 0.08))
+		_end_text.text = "The leaf turned black in your hand. You never heard him coming.\nHe eats anything that moves, breathes or lives. Tonight, that was you.\n\nGAME OVER"
 	else:
 		_end_title.text = "THE BLACK TAKES YOU"
 		_end_title.add_theme_color_override("font_color", Color(0.85, 0.1, 0.08))
@@ -293,6 +337,8 @@ func show_end(won: bool, ending: String) -> void:
 # --- per frame -------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	_sub_t -= delta
+	_subtitle.modulate.a = clampf(_sub_t * 2.0, 0.0, 1.0)
 	if Input.is_action_just_pressed("pause") and not ended and player and not player.input_locked:
 		set_paused(not paused)
 	if player == null or paused:

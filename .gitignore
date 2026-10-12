@@ -5,3 +5,5 @@ build/
 *.tmp
 export_credentials.cfg
 *.blend1
+__pycache__/
+*.pyc

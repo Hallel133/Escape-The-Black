@@ -5,13 +5,34 @@ extends Node3D
 ## (cheap enough for phones and the web). Trees get trunk colliders, which the
 ## navmesh bakes around.
 
-const CHUNK := 24.0
+const CHUNK := 32.0
 
 var island: Island
 var _batches := {}  # "model|cx|cz" -> Array[Transform3D]
 var _ranges := {}  # model -> visibility range
 var _shadows := {}  # model -> casts shadow
 var trees_planted := 0
+## How many of each species were planted (for tests and the debug panel).
+var species_counts := {}
+
+# species: [model variants, trunk collider radius, collider height, visibility range]
+const SPECIES := {
+	"jungle": [["tree_jungle_0", "tree_jungle_1", "tree_jungle_2", "tree_jungle_3", "tree_jungle_4"], 0.45, 4.0, 150.0],
+	"kapok": [["tree_kapok_0", "tree_kapok_1"], 0.65, 5.0, 170.0],
+	"banyan": [["tree_banyan_0"], 1.0, 4.0, 160.0],
+	"mangrove": [["tree_mangrove_0", "tree_mangrove_1"], 0.7, 2.5, 130.0],
+	"palm": [["tree_palm_0", "tree_palm_1"], 0.25, 4.0, 150.0],
+	"tree_fern": [["tree_fern_0", "tree_fern_1"], 0.18, 3.0, 90.0],
+	"banana": [["banana_0", "banana_1"], 0.15, 2.0, 80.0],
+	"bamboo": [["bamboo_0"], 0.9, 5.0, 130.0],
+	"dead": [["tree_dead_0", "tree_dead_1"], 0.35, 4.0, 130.0],
+}
+# biome: [[species, weight], ...]
+const BIOMES := {
+	"coast": [["palm", 55], ["mangrove", 25], ["banana", 12], ["tree_fern", 8]],
+	"jungle": [["jungle", 38], ["kapok", 12], ["banyan", 5], ["tree_fern", 15], ["banana", 12], ["bamboo", 6], ["dead", 4], ["palm", 8]],
+	"hill": [["bamboo", 30], ["dead", 18], ["jungle", 30], ["tree_fern", 12], ["kapok", 10]],
+}
 
 
 func plant(isl: Island, rng: RandomNumberGenerator, colliders: Node3D) -> void:
@@ -20,43 +41,54 @@ func plant(isl: Island, rng: RandomNumberGenerator, colliders: Node3D) -> void:
 	density.seed = 5
 	density.frequency = 0.03
 
-	# Jungle trees on a jittered grid, where the forest-density noise is high.
-	var jungle := ["tree_jungle_0", "tree_jungle_1", "tree_jungle_2"]
+	var moisture := FastNoiseLite.new()
+	moisture.seed = 9
+	moisture.frequency = 0.045
+
+	# Trees on a jittered grid. Each spot picks a species from its biome:
+	# coast (sand), lowland jungle, or the radio hill / high ground.
 	for gx in range(-64, 65, 4):
 		for gz in range(-64, 65, 4):
-			var p := Vector2(gx + rng.randf_range(-2.0, 2.0), gz + rng.randf_range(-2.0, 2.0))
+			var p := Vector2(gx + rng.randf_range(-1.8, 1.8), gz + rng.randf_range(-1.8, 1.8))
 			var h := island.height_at(p.x, p.y)
-			if h < 1.5 or island.near_landmark(p, 3.5):
+			if h < 0.35 or island.near_landmark(p, 3.5):
 				continue
-			if density.get_noise_2d(p.x, p.y) < -0.3 or rng.randf() < 0.3:
+			var biome := "coast" if h < 1.4 else ("hill" if h > 5.0 else "jungle")
+			var dense := density.get_noise_2d(p.x, p.y)
+			if biome == "jungle" and (dense < -0.3 or rng.randf() < 0.28):
 				continue
-			var s := rng.randf_range(0.8, 1.25)
-			_add(jungle[rng.randi() % jungle.size()], Vector3(p.x, h - 0.15, p.y), rng.randf() * TAU, s, 140.0, true)
-			_trunk(colliders, Vector3(p.x, h, p.y), 0.45 * s)
-			trees_planted += 1
+			if biome == "coast" and rng.randf() < 0.55:
+				continue
+			if biome == "hill" and rng.randf() < 0.45:
+				continue
+			var kind := _pick(biome, h, moisture.get_noise_2d(p.x, p.y), rng)
+			_plant_tree(kind, p, h, rng, colliders)
 
-	# Palms along the beach.
-	for i in 900:
-		var a := rng.randf() * TAU
-		var r := rng.randf_range(35.0, 66.0)
-		var p := Vector2(cos(a), sin(a)) * r
+	# Fallen logs, stumps and glowing mushrooms on the forest floor.
+	for i in 45:
+		var p := Vector2(rng.randf_range(-58, 58), rng.randf_range(-58, 58))
 		var h := island.height_at(p.x, p.y)
-		if h < 0.35 or h > 1.8 or island.near_landmark(p, 3.0) or rng.randf() < 0.7:
+		if h < 1.2 or island.near_landmark(p, 3.0):
 			continue
-		var model := "tree_palm_%d" % (rng.randi() % 2)
-		var yaw := atan2(p.x, p.y) + rng.randf_range(-0.6, 0.6)  # lean towards the sea
-		_add(model, Vector3(p.x, h - 0.1, p.y), yaw - PI / 2, rng.randf_range(0.85, 1.15), 140.0, true)
-		_trunk(colliders, Vector3(p.x, h, p.y), 0.25)
-		trees_planted += 1
-
-	# A few dead trees, mostly near the Caveman's places.
-	for i in 30:
-		var p := Vector2(rng.randf_range(-55, 55), rng.randf_range(-55, 55))
+		var yaw := rng.randf() * TAU
+		_add("fallen_log_0", Vector3(p.x, h - 0.12, p.y), yaw, rng.randf_range(0.8, 1.2), 90.0, true)
+		_box(colliders, Vector3(p.x, h, p.y), Vector3(5.0, 0.7, 0.8), yaw)
+		_count("fallen_log")
+	for i in 45:
+		var p := Vector2(rng.randf_range(-58, 58), rng.randf_range(-58, 58))
 		var h := island.height_at(p.x, p.y)
-		if h < 1.0 or island.near_landmark(p, 3.0):
+		if h < 1.0 or island.near_landmark(p, 2.0):
 			continue
-		_add("tree_dead_0", Vector3(p.x, h - 0.1, p.y), rng.randf() * TAU, rng.randf_range(0.9, 1.3), 120.0, true)
-		_trunk(colliders, Vector3(p.x, h, p.y), 0.35)
+		_add("stump_0", Vector3(p.x, h - 0.05, p.y), rng.randf() * TAU, rng.randf_range(0.7, 1.2), 70.0, true)
+		_trunk(colliders, Vector3(p.x, h, p.y), 0.45, 1.0)
+		_count("stump")
+	for i in int(110 * _quality()):
+		var p := Vector2(rng.randf_range(-58, 58), rng.randf_range(-58, 58))
+		var h := island.height_at(p.x, p.y)
+		if h < 1.2 or island.near_landmark(p, 1.5, false) or density.get_noise_2d(p.x, p.y) < 0.0:
+			continue
+		_add("mushrooms_0", Vector3(p.x, h - 0.02, p.y), rng.randf() * TAU, rng.randf_range(0.7, 1.5), 45.0)
+		_count("mushrooms")
 
 	# Undergrowth (thinner on phones: alpha-cut foliage is the costliest thing to draw).
 	for i in int(5200 * _quality()):
@@ -103,19 +135,71 @@ func _add(model: String, pos: Vector3, yaw: float, scale: float, vis_range: floa
 	_shadows[model] = shadow
 
 
+func _pick(biome: String, h: float, wet: float, rng: RandomNumberGenerator) -> String:
+	var table: Array = BIOMES[biome]
+	var total := 0.0
+	for entry in table:
+		total += _weight(entry, h, wet)
+	var roll := rng.randf() * total
+	for entry in table:
+		roll -= _weight(entry, h, wet)
+		if roll <= 0.0:
+			return entry[0]
+	return table[0][0]
+
+
+func _weight(entry: Array, h: float, wet: float) -> float:
+	var w: float = entry[1]
+	match entry[0]:
+		"mangrove":
+			w *= 2.0 if h < 0.9 else 0.4  # right at the waterline
+		"bamboo":
+			w *= 2.0 if wet > 0.2 else 0.5  # bamboo groves in damp patches
+		"banyan":
+			w *= 1.5 if wet > 0.0 else 0.6
+	return w
+
+
+func _plant_tree(kind: String, p: Vector2, h: float, rng: RandomNumberGenerator, colliders: Node3D) -> void:
+	var spec: Array = SPECIES[kind]
+	var models: Array = spec[0]
+	var model: String = models[rng.randi() % models.size()]
+	var s := rng.randf_range(0.85, 1.2)
+	var yaw := rng.randf() * TAU
+	if kind == "palm":
+		yaw = atan2(p.x, p.y) + rng.randf_range(-0.6, 0.6) - PI / 2  # lean towards the sea
+	_add(model, Vector3(p.x, h - 0.15, p.y), yaw, s, spec[3], true)
+	_trunk(colliders, Vector3(p.x, h, p.y), spec[1] * s, spec[2])
+	trees_planted += 1
+	_count(kind)
+
+
+func _count(kind: String) -> void:
+	species_counts[kind] = species_counts.get(kind, 0) + 1
+
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, yaw: float) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.position = pos
+	body.rotation.y = yaw
+	parent.add_child(body)
+	LowPoly.add_box_collision(body, size, Vector3(0, size.y / 2, 0))
+
+
 func _quality() -> float:
 	return 0.45 if GameState.touch_mode else 1.0
 
 
-func _trunk(parent: Node3D, pos: Vector3, radius: float) -> void:
+func _trunk(parent: Node3D, pos: Vector3, radius: float, height := 4.0) -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
-	body.position = pos + Vector3(0, 2.0, 0)
+	body.position = pos + Vector3(0, height / 2.0, 0)
 	parent.add_child(body)
 	var cs := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
 	shape.radius = radius
-	shape.height = 4.0
+	shape.height = height
 	cs.shape = shape
 	body.add_child(cs)
 

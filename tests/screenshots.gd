@@ -11,6 +11,7 @@ func _ready() -> void:
 		out_dir = args[0]
 	if args.has("touch"):
 		GameState.touch_mode = true
+	GameState.skip_intro = true
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	GameState.new_game()
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
@@ -37,6 +38,11 @@ func _ready() -> void:
 	await _shot("10_forest_b", player, island.ground(20, -18), deg_to_rad(200), 0.1)
 	caveman.global_position = island.ground(-16, -14)
 	caveman.rotation.y = atan2(-2.0, 6.0)
+	var ft := island.fate_tree.global_position
+	await _shot("12_fate_tree", player, ft + Vector3(0, 0, 9.0), 0.0, 0.25)
+	var w := island.wreck.global_position
+	await _shot("13_wreck", player, island.wreck_spawn + Vector3(-3, 0, 2), atan2(-(w.x - island.wreck_spawn.x + 3), -(w.z - island.wreck_spawn.z - 2)), -0.15)
+	await _shot("14_forest_kapok", player, island.ground(-30, -14), deg_to_rad(110), 0.3)
 	await _shot("11_caveman_forest", player, island.ground(-18, -8), atan2(-2.0, 6.0), 0.08)
 	get_tree().quit()
 

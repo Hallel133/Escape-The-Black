@@ -34,6 +34,7 @@ func seconds(s: float) -> void:
 
 func _run() -> void:
 	GameState.difficulty = GameState.Difficulty.NORMAL
+	GameState.skip_intro = false
 	GameState.new_game()
 	var t0 := Time.get_ticks_msec()
 	main = load("res://scenes/main.tscn").instantiate()
@@ -56,10 +57,29 @@ func _run() -> void:
 	check(island.count_items("crystal") == 3, "three crystals on the island")
 	check(island.count_items("flaregun") == 2, "two flare guns on the island")
 	check(get_tree().get_nodes_in_group("stations").size() == 3, "three escape stations")
+	for kind in ["jungle", "kapok", "banyan", "mangrove", "palm", "tree_fern", "banana", "bamboo", "fallen_log", "mushrooms"]:
+		check(island.forest.species_counts.get(kind, 0) > 0, "forest has %s (%d)" % [kind, island.forest.species_counts.get(kind, 0)])
+	check(island.wreck != null and island.fate_tree != null, "wreck and fate tree placed")
 
-	# Let the intro finish.
-	await seconds(4.6)
-	check(not player.input_locked, "intro finished, player can move")
+	print("Intro")
+	check(player.input_locked, "intro cutscene is playing")
+	await seconds(3.0)
+	_key(KEY_SPACE)
+	await seconds(1.5)
+	check(not player.input_locked, "any key skips the intro, player can move")
+	check(player.global_position.distance_to(island.wreck_spawn) < 1.5, "day 1 starts by the wreck")
+	check(player.flashlight_on, "flashlight is on after the intro")
+
+	print("Debug (Konami code)")
+	check(not GameState.debug_enabled, "debug starts locked")
+	for k in GameState.KONAMI:
+		_key(k)
+		await frames(1)
+	await frames(2)
+	check(GameState.debug_enabled, "up up down down left right left right B A unlocks debug")
+	main.debug_panel.set_open(true)
+	check(main.debug_panel.is_open(), "debug panel opens")
+	main.debug_panel.set_open(false)
 
 	print("Caveman AI")
 	var far := island.waypoints[3]
@@ -95,6 +115,19 @@ func _run() -> void:
 	check(GameState.day == day_before + 1, "caught -> day %d -> %d" % [day_before, GameState.day])
 	check(player.global_position.distance_to(island.player_spawn) < 1.0, "player woke up in the hut")
 	check(not player.input_locked, "player can move again")
+
+	print("God mode")
+	GameState.debug.god = true
+	var day_now := GameState.day
+	caveman.enabled = true
+	caveman.reset_to(player.global_position + Vector3(0.8, 0, 0))
+	caveman._last_seen = player.global_position
+	caveman._since_seen = 0.0
+	caveman._enter(Caveman.State.CHASE)
+	await seconds(1.5)
+	check(GameState.day == day_now, "god mode: he can't catch you")
+	GameState.debug.god = false
+	caveman.reset_to(island.far_waypoint(player.global_position))
 
 	print("Stun")
 	caveman.stun()
@@ -152,6 +185,42 @@ func _run() -> void:
 	await frames(3)
 	check(not mono.seq_active, "leaving the circle cancels the ritual")
 
+	print("Fate tree")
+	var tree: FateTree = island.fate_tree
+	main._busy = false
+	tree.apply_fate("vision")
+	check(get_tree().get_nodes_in_group("item_marker").size() > 0, "vision: beams over items")
+	island.clear_item_markers()
+	var flares := island.count_items("flaregun")
+	tree.apply_fate("gift")
+	check(island.count_items("flaregun") + island.count_items("planks") + island.count_items("battery") + island.count_items("crystal") > flares, "gift: an item drops")
+	GameState.day = 3
+	tree.apply_fate("blessing")
+	check(GameState.day == 2, "blessing: one more day")
+	caveman.enabled = true
+	caveman.reset_to(island.far_waypoint(tree.global_position))
+	tree.apply_fate("curse")
+	check(caveman.state == Caveman.State.INVESTIGATE and GameState.curse_day == GameState.day, "curse: he comes, the dark deepens")
+	caveman.enabled = false
+	tree.apply_fate("escape")
+	await seconds(2.5)
+	check(_endings.has("fate"), "escape: spared by fate ending")
+	# One leaf only.
+	tree.reset_leaf()
+	tree.forced = "blessing"
+	player.teleport_to(tree.global_position + Vector3(0, 0.1, 2.5))
+	GameState.day = 4
+	tree.interact(player)
+	tree.interact(player)
+	await seconds(2.2)
+	check(tree.used and GameState.day == 3, "only one leaf: plucking twice changes nothing more")
+	# Doom ends the game for good.
+	main._busy = false
+	main.hud.ended = false
+	tree.apply_fate("doom")
+	await seconds(2.0)
+	check(main.hud.ended and main.hud._end_title.text == "EATEN", "doom: eaten, game over")
+
 	print("Items")
 	player.set_held("")
 	var p := island.spawn_pickup("key", player.global_position)
@@ -159,6 +228,15 @@ func _run() -> void:
 	check(player.held == "key", "pick up an item")
 	player.drop_item()
 	check(player.held == "", "drop an item")
+
+
+func _key(code: int) -> void:
+	for pressed in [true, false]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.keycode = code
+		ev.pressed = pressed
+		Input.parse_input_event(ev)
 
 
 func _station(type) -> Node:

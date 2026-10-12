@@ -45,8 +45,8 @@ func surface(name: String, tint := Color.WHITE, roughness := 0.9, metallic := 0.
 	return m
 
 
-func foliage(name: String, sway := 0.06, sway_height := 4.0, tint := Color.WHITE) -> ShaderMaterial:
-	var key := "foliage/%s/%s" % [name, tint.to_html()]
+func foliage(name: String, sway := 0.06, sway_height := 4.0, tint := Color.WHITE, glow := 0.0) -> ShaderMaterial:
+	var key := "foliage/%s/%s/%s" % [name, tint.to_html(), glow]
 	if _materials.has(key):
 		return _materials[key]
 	var m := ShaderMaterial.new()
@@ -55,6 +55,7 @@ func foliage(name: String, sway := 0.06, sway_height := 4.0, tint := Color.WHITE
 	m.set_shader_parameter("tint", tint)
 	m.set_shader_parameter("sway", sway)
 	m.set_shader_parameter("sway_height", sway_height)
+	m.set_shader_parameter("glow", glow)
 	_materials[key] = m
 	return m
 
@@ -110,6 +111,34 @@ func lib(name: String) -> Material:
 			return foliage("fern_frond", 0.04, 1.0)
 		"lib_grass":
 			return foliage("grass_blades", 0.05, 0.7)
+		"lib_vines":
+			return foliage("vines", 0.1, 3.0)
+		"lib_kapok_bark":
+			return surface("bark", Color(0.8, 0.78, 0.72))
+		"lib_kapok_leaves":
+			return foliage("kapok_leaves", 0.06, 14.0)
+		"lib_fern_trunk":
+			return surface("palm_bark", Color(0.45, 0.35, 0.28))
+		"lib_tree_fern":
+			return foliage("tree_fern_frond", 0.06, 4.0)
+		"lib_banana_stem":
+			return surface("bamboo", Color(0.6, 0.85, 0.5))
+		"lib_banana_leaf":
+			return foliage("banana_leaf", 0.08, 2.0)
+		"lib_bamboo":
+			return surface("bamboo", Color.WHITE, 0.6)
+		"lib_bamboo_leaves":
+			return foliage("leaves", 0.1, 8.0, Color(1.15, 1.2, 0.8))
+		"lib_moss":
+			return surface("moss", Color.WHITE, 1.0)
+		"lib_pale_bark":
+			return surface("bark", Color(1.6, 1.55, 1.45), 0.8)
+		"lib_fate_leaves":
+			return foliage("fate_leaves", 0.05, 8.0, Color.WHITE, 0.9)
+		"lib_sail":
+			var sail := surface("sail", Color.WHITE, 0.95).duplicate() as StandardMaterial3D
+			sail.cull_mode = BaseMaterial3D.CULL_DISABLED
+			return sail
 	return null
 
 
