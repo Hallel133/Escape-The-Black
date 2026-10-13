@@ -64,7 +64,6 @@ var _ride_yaw := 0.0
 var _saved_layers := Vector2i.ZERO
 var _walk_id := 0
 var actions: PlayerActions
-var _fp_hand: Node3D
 ## Knocked down by a hard landing (lying on the ground, then getting up).
 var knocked_down := false
 var _coyote := 0.0
@@ -126,14 +125,6 @@ func _ready() -> void:
 	hand.position = PlayerActions.HAND_POS
 	hand.rotation = PlayerActions.HAND_ROT
 	camera.add_child(hand)
-	# Your own hand, holding whatever you carry.
-	_fp_hand = Assets.instance("fp_hand")
-	if _fp_hand:
-		_fp_hand.scale = Vector3.ONE * 0.85
-		_fp_hand.position = Vector3(0, -0.01, 0)
-		hand.add_child(_fp_hand)
-		_fp_hand.visible = false
-		_to_hand_layer(_fp_hand)
 	actions = PlayerActions.new()
 	actions.name = "Actions"
 	add_child(actions)
@@ -489,15 +480,13 @@ func set_flashlight(on: bool) -> void:
 func set_held(id: String) -> void:
 	held = id
 	for c in hand.get_children():
-		if c != _fp_hand:
-			c.queue_free()
+		c.queue_free()
 	if id != "":
 		var m := LowPoly.item_model(id)
 		m.name = "Held"
 		m.scale = Vector3.ONE * 0.6
 		hand.add_child(m)
 		_to_hand_layer(m)
-	show_hand(id != "" or acting)
 	held_changed.emit(held)
 
 
@@ -510,14 +499,9 @@ func _to_hand_layer(root: Node) -> void:
 ## The model of the item in your hand (null if empty-handed).
 func held_model() -> Node3D:
 	for c in hand.get_children():
-		if c != _fp_hand and not c.is_queued_for_deletion():
+		if not c.is_queued_for_deletion():
 			return c as Node3D
 	return null
-
-
-func show_hand(on: bool) -> void:
-	if _fp_hand:
-		_fp_hand.visible = on
 
 
 func take_item(p: Pickup) -> void:

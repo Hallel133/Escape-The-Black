@@ -170,7 +170,7 @@ scripts/world/
   campfire.gd                 animated campfire (flame shader, sparks, smoke, light, crackle)
   lowpoly.gd                  helpers for code-built geometry (walls, colliders)
 scripts/player/               first-person controller (jump, falls, riding vehicles), ladder climbing,
-                              actions.gd (animated hand actions), touch controls, survival (hunger/health)
+                              actions.gd (animated item actions), touch controls, survival (hunger/health)
 scripts/fx/flare.gd           the flare gun's projectile
 scripts/enemy/caveman.gd      caveman AI state machine + animations
 scripts/interact/             pickups, food, doors, crates, hiding spots, traps, ladder, bamboo,

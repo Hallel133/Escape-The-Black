@@ -73,9 +73,7 @@ def build_items(coll):
     food = it.build_food(coll)
     for name, obj in food:
         common.export_glb([obj], name)
-    hand = it.fp_hand(coll)
-    common.export_glb([hand], "fp_hand")
-    return [o for _, o in out + food] + [hand]
+    return [o for _, o in out + food]
 
 
 def build_buildings(coll):

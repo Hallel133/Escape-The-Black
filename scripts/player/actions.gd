@@ -1,6 +1,6 @@
 class_name PlayerActions
 extends Node
-## Actions you can see, in first person: the hand (and the item in it) does
+## Actions you can see, in first person: the item in your hand does
 ## the work - pouring, hammering, placing, fitting, cutting, lighting,
 ## eating, pulling a cord. The view turns to the work first, and the game
 ## only counts the action when its animation is done. While acting you can
@@ -48,7 +48,6 @@ func run(kind: String, target: Vector3, on_hit := Callable(), prop: Node3D = nul
 	var id := _id
 	busy = true
 	player.acting = true
-	player.show_hand(true)
 	if not await _face(target, 0.3, id):
 		return false
 	var ok := false
@@ -373,4 +372,3 @@ func _restore() -> void:
 		item.visible = true
 	busy = false
 	player.acting = false
-	player.show_hand(player.held != "")
