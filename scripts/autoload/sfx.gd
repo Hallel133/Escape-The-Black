@@ -8,7 +8,8 @@ const RATE := 22050
 const VOICE_DIR := "res://assets/audio/voice/"
 ## Narrator lines (the subtitles; the .ogg files say the same thing).
 const VOICE := {
-	"intro_storm": "The storm broke the mast, three nights ago.",
+	"intro_storm": "For three nights, the storm followed you.",
+	"intro_strike": "Then the sky split your mast in two.",
 	"intro_sea": "And the sea... finally gave up on you.",
 	"intro_alive": "Still alive.",
 	"intro_hum": "Someone is humming. Somewhere in the trees.",

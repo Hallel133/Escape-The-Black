@@ -245,19 +245,22 @@ def build_all(coll):
     out.append(("boat_wreck", wreck))
     out.append(("wreck_patch", patch))
     out.append(("wreck_nails", nails))
+    out.append(("boat_intact", boat_intact(coll)))
     out.append(("flashlight", flashlight(coll)))
     return out
 
 
-def boat_wreck(coll):
-    """Small wooden sailboat, holed and dismasted. Bow points to -Y (+Z in Godot)."""
-    from common import mesh_object
-    rnd = rng(404)
-    wood = lib_mat("lib_planks", "planks")
-    # Lofted hull: U-shaped sections along Y.
-    sections, per = 14, 9
-    length, beam, depth = 5.2, 1.9, 0.95
-    verts, faces, uvs = [], [], []
+# The hull of the boat you came in: a loft of U-shaped sections along Y.
+HULL_SECTIONS, HULL_PER = 14, 9
+HULL_LENGTH, HULL_BEAM, HULL_DEPTH = 5.2, 1.9, 0.95
+# The cells of the hole stove in on the port side (-X), up the side.
+HULL_HOLES = [(4, 1), (5, 0), (6, 0), (5, 1), (6, 1), (7, 1)]
+
+
+def _hull_verts():
+    sections, per = HULL_SECTIONS, HULL_PER
+    length, beam, depth = HULL_LENGTH, HULL_BEAM, HULL_DEPTH
+    verts = []
     for i in range(sections + 1):
         t = i / sections
         y = -length / 2 + t * length
@@ -270,8 +273,101 @@ def boat_wreck(coll):
             # Bow rises.
             z += 0.35 * max(0.0, 0.25 - t) * 4 * (1 - math.sin(a) * 0.3)
             verts.append((x, y, z))
-    # One hole stove in on the port side (-X), up the side where you can see it.
-    holes = [(4, 1), (5, 0), (6, 0), (5, 1), (6, 1), (7, 1)]
+    return verts
+
+
+def _set_origin(obj, point):
+    """Moves an object's origin to `point` without moving its geometry."""
+    p = Vector(point)
+    for v in obj.data.vertices:
+        v.co -= p
+    obj.data.update()
+    obj.location = p
+    return obj
+
+
+def boat_intact(coll):
+    """The same boat before the storm broke it (the intro): whole mast and
+    sail, and the planks that the lightning blows out of the port side, as
+    separate parts the game can break off: `hull`, `plank_0..5`, `mast_top`
+    (its origin is the point where it snaps)."""
+    from common import mesh_object, realize
+    wood = lib_mat("lib_planks", "planks")
+    sections, per = HULL_SECTIONS, HULL_PER
+    verts = _hull_verts()
+    faces, uvs = [], []
+    for i in range(sections):
+        for j in range(per - 1):
+            if (i, j) in HULL_HOLES:
+                continue
+            a = i * per + j
+            faces.append((a, a + 1, a + per + 1, a + per))
+            uvs += [(i / 3, j / 4), (i / 3, (j + 1) / 4), ((i + 1) / 3, (j + 1) / 4), ((i + 1) / 3, j / 4)]
+    hull = mesh_object("intact_hull", verts, faces, coll, uvs, smooth=True)
+    sol = hull.modifiers.new("Solidify", "SOLIDIFY")
+    sol.thickness = 0.05
+    realize(hull)
+    set_mat(hull, wood)
+    parts = [hull]
+    for y in (-0.6, 0.7):
+        b = cube("intact_thwart", (1.4, 0.25, 0.05), (0, y, 0.55), coll, 0.01)
+        box_uv(b, 1.0)
+        parts.append(set_mat(b, wood))
+    keel = cube("intact_keel", (0.1, HULL_LENGTH * 0.9, 0.15), (0, 0, 0.02), coll, 0.01)
+    box_uv(keel, 1.0)
+    parts.append(set_mat(keel, lib_mat("lib_planks_dark", "planks")))
+    low = tube("intact_mast_low", [(0, -0.6, 0.1), (0, -0.6, 2.2)], [0.08, 0.072], 10, coll, 1.0)
+    parts.append(set_mat(low, lib_mat("lib_bark", "bark")))
+    parts += outboard_motor(coll, Vector((0, HULL_LENGTH / 2 + 0.08, 0.8)))
+    hull = join(parts, "hull")
+    # The planks over what becomes the hole, one object per plank.
+    planks = []
+    for k, (i, j) in enumerate(HULL_HOLES):
+        a = i * per + j
+        quad = [verts[a], verts[a + 1], verts[a + per + 1], verts[a + per]]
+        pl = mesh_object("plank_%d" % k, quad, [(0, 1, 2, 3)], coll, [(0, 0), (0, 0.25), (0.33, 0.25), (0.33, 0)], smooth=False)
+        s2 = pl.modifiers.new("Solidify", "SOLIDIFY")
+        s2.thickness = 0.05
+        realize(pl)
+        set_mat(pl, wood)
+        centre = sum((Vector(q) for q in quad), Vector()) / 4.0
+        planks.append(_set_origin(pl, centre))
+    # The top of the mast with its boom and sail; it snaps at 2.2 m.
+    top = tube("intact_mast_top", [(0, -0.6, 2.2), (0, -0.6, 4.6)], [0.072, 0.05], 10, coll, 1.0)
+    set_mat(top, lib_mat("lib_bark", "bark"))
+    boom = tube("intact_boom", [(0, -0.6, 2.45), (0, 1.5, 2.3)], [0.05, 0.04], 8, coll, 1.0)
+    set_mat(boom, lib_mat("lib_bark", "bark"))
+    sverts, sfaces, suvs = [], [], []
+    nu, nv = 6, 6
+    for u in range(nu + 1):
+        for v in range(nv + 1):
+            fu, fv = u / nu, v / nv
+            y = -0.55 + fu * 2.0 * (1.0 - fv * 0.9)
+            z = 2.5 + fv * 2.0
+            x = math.sin(fu * math.pi) * 0.18 * (1.0 - fv * 0.6)
+            sverts.append((x, y, z))
+    for u in range(nu):
+        for v in range(nv):
+            a = u * (nv + 1) + v
+            sfaces.append((a, a + nv + 1, a + nv + 2, a + 1))
+            suvs += [(u / nu, v / nv), ((u + 1) / nu, v / nv), ((u + 1) / nu, (v + 1) / nv), (u / nu, (v + 1) / nv)]
+    sail = mesh_object("intact_sail", sverts, sfaces, coll, suvs, smooth=True)
+    set_mat(sail, lib_mat("lib_sail", "sail"))
+    mast_top = join([top, boom, sail], "mast_top")
+    _set_origin(mast_top, (0, -0.6, 2.2))
+    return [hull] + planks + [mast_top]
+
+
+def boat_wreck(coll):
+    """Small wooden sailboat, holed and dismasted. Bow points to -Y (+Z in Godot)."""
+    from common import mesh_object
+    rnd = rng(404)
+    wood = lib_mat("lib_planks", "planks")
+    sections, per = HULL_SECTIONS, HULL_PER
+    length, beam, depth = HULL_LENGTH, HULL_BEAM, HULL_DEPTH
+    verts = _hull_verts()
+    faces, uvs = [], []
+    holes = HULL_HOLES
     for i in range(sections):
         for j in range(per - 1):
             if (i, j) in holes:

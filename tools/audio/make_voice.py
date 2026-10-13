@@ -19,7 +19,8 @@ import soundfile as sf
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "audio", "voice")
 
 LINES = {
-    "intro_storm": "The storm broke the mast, three nights ago.",
+    "intro_storm": "For three nights, the storm followed you.",
+    "intro_strike": "Then the sky split your mast in two.",
     "intro_sea": "And the sea... finally gave up on you.",
     "intro_alive": "Still alive.",
     "intro_hum": "Someone is humming. Somewhere in the trees.",
