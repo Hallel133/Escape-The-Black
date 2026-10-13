@@ -151,8 +151,7 @@ func apply_fate(fate: String) -> void:
 			if main:
 				main.apply_darkness()
 			GameState.say("The tree SCREAMS. Everything on the island heard it - and the dark closes in.")
-			Sfx.play("hurt", 0.0, 0.85)
-			GameState.hurt(4, "cursed")
+			GameState.hurt(8, "cursed")
 		"satchel":
 			GameState.two_hands = true
 			Sfx.play("win", -8.0, 1.3)

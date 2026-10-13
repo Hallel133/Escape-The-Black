@@ -165,7 +165,7 @@ func _build() -> void:
 	_section(box, "Health & hunger")
 	box.add_child(_row([_button("Full heal", func():
 		GameState.set_health(GameState.MAX_HEALTH)
-		GameState.set_hunger(GameState.MAX_HUNGER)), _button("Hurt", func(): GameState.hurt(2, "debug")), _button("Starve", func(): GameState.set_hunger(0.0))]))
+		GameState.set_hunger(GameState.MAX_HUNGER)), _button("Hurt", func(): GameState.hurt(4, "debug")), _button("Starve", func(): GameState.set_hunger(0.0))]))
 	box.add_child(_row([_button("Satchel (2 items)", func():
 		GameState.two_hands = true
 		main.player.pocket_changed.emit(main.player.pocket))]))

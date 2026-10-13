@@ -33,7 +33,7 @@ func _ready() -> void:
 	caveman.global_position = island.ground(4, 12)
 	caveman.rotation.y = atan2(-2.0, 3.0)
 	await _shot("03_caveman", player, island.ground(2.0, 15.0), atan2(-2.0, 3.0), 0.12)
-	await _shot("04_dock", player, Vector3(-2, 0.9, island.dock_start_z - 3), deg_to_rad(-10), -0.15)
+	await _shot("04_north_beach", player, island.ground(-2.0, island.north_shore_z + 14.0), deg_to_rad(-10), -0.1)
 	var t := island.ground_v(Island.TOWER)
 	await _shot("05_tower_view", player, Vector3(t.x, t.y + 9.2, t.z), deg_to_rad(80), -0.3)
 	await _shot("06_circle", player, island.ground_v(Island.CIRCLE + Vector2(11, 3)), deg_to_rad(80), -0.05)

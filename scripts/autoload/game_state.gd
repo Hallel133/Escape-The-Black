@@ -10,8 +10,8 @@ signal hunger_changed(value: float)
 signal fainted(reason: String)
 
 const MAX_DAYS := 5
-## Health is counted in half hearts: 10 = five full hearts.
-const MAX_HEALTH := 10
+## Health is counted in quarter hearts: 20 = five full hearts.
+const MAX_HEALTH := 20
 const MAX_HUNGER := 100.0
 
 # Physics layers (bit values).
@@ -20,6 +20,9 @@ const L_PLAYER := 2
 const L_HERMIT := 4
 const L_INTERACT := 8
 const L_DOOR := 16
+## Roofs: solid for the player and the caveman, but left out of the navmesh
+## bake (it only reads L_WORLD), so the rooms under them stay walkable.
+const L_ROOF := 32
 
 enum Difficulty { EASY, NORMAL, HARD }
 const DIFFICULTY_NAMES := ["Easy", "Normal", "Hard"]
@@ -96,7 +99,7 @@ var leaf_taken := false
 var curse_day := 0
 ## The rarest fate leaf turns into a satchel: you can carry a second item.
 var two_hands := false
-## Half hearts left (0 = you faint).
+## Quarter hearts left (0 = you faint).
 var health := MAX_HEALTH
 ## 100 = full, 0 = starving (you start losing health).
 var hunger := MAX_HUNGER
@@ -145,12 +148,18 @@ func set_progress(key: String, value) -> void:
 	progress_changed.emit()
 
 
-## Takes `amount` half hearts. At 0 you faint (see main.gd).
-func hurt(amount: int, reason := "") -> void:
+## Takes `amount` quarter hearts. At 0 you faint (see main.gd).
+## Non-lethal damage (falls) never takes the last quarter heart.
+func hurt(amount: int, reason := "", lethal := true) -> void:
 	if amount <= 0 or health <= 0 or debug.god:
 		return
-	health = maxi(0, health - amount)
-	health_changed.emit(health, -amount)
+	var floor_hp := 0 if lethal else 1
+	var new_health := maxi(floor_hp, health - amount)
+	if new_health == health:
+		return
+	var change := new_health - health
+	health = new_health
+	health_changed.emit(health, change)
 	if health == 0:
 		fainted.emit(reason)
 
@@ -307,6 +316,7 @@ func _setup_input() -> void:
 	_add_keys("interact", [KEY_E])
 	_add_keys("drop", [KEY_G, KEY_Q])
 	_add_keys("swap", [KEY_TAB, KEY_X])
+	_add_keys("jump", [KEY_SPACE])
 	_add_keys("flashlight", [KEY_F])
 	_add_keys("crouch", [KEY_CTRL, KEY_C])
 	_add_keys("sprint", [KEY_SHIFT])

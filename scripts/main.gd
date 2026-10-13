@@ -231,7 +231,7 @@ func _lose_day(fainted: bool) -> void:
 	if fainted:
 		# The world tips over and goes dark.
 		player.force_unhide()
-		Sfx.play("hurt", 0.0, 0.8)
+		Sfx.play("drop", -6.0, 0.6)
 		var tw := create_tween().set_parallel(true)
 		tw.tween_property(player.head, "rotation:z", 1.2, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.tween_property(player.head, "position:y", 0.35, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -266,10 +266,10 @@ func _lose_day(fainted: bool) -> void:
 	caveman.reset_to(island.far_waypoint(island.player_spawn))
 	island.spawn_food(GameState.run_seed + GameState.day * 7919)
 	if fainted:
-		GameState.set_health(6)
+		GameState.set_health(12)
 		GameState.set_hunger(60.0)
-	elif GameState.health < 4:
-		GameState.set_health(4)
+	elif GameState.health < 8:
+		GameState.set_health(8)
 	apply_darkness()
 	var days_left := GameState.MAX_DAYS - GameState.day + 1
 	var text := "He dragged you back to the hut. The black grows deeper.\nHe has set new traps where you were busy."

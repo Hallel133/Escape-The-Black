@@ -1,5 +1,6 @@
 """Cuts the HUD art (tools/ui/source_hud.webp) into game textures:
-hunger bar frame (empty) + fill, and full / half / empty hearts.
+hunger bar frame (empty) + fill, and full / three-quarter / half / quarter /
+empty hearts (health is counted in quarter hearts).
 
     python3 tools/ui/slice_ui.py
 Writes assets/ui/*.png and assets/ui/ui_layout.json.
@@ -99,10 +100,12 @@ def main():
     empty[..., :3] = h[..., :3] * (1 - redness[..., None]) + grey * redness[..., None]
     empty_img = Image.fromarray(empty.astype(np.uint8), "RGBA")
     empty_img.save(os.path.join(OUT, "heart_empty.png"), optimize=True)
-    half = empty.copy()
-    mid = half.shape[1] // 2
-    half[:, :mid] = h[:, :mid]
-    Image.fromarray(half.astype(np.uint8), "RGBA").save(os.path.join(OUT, "heart_half.png"), optimize=True)
+    # Partial hearts fill from the left: a quarter, a half, three quarters.
+    for name, frac in (("heart_q1", 0.25), ("heart_half", 0.5), ("heart_q3", 0.75)):
+        part = empty.copy()
+        cut = int(round(part.shape[1] * frac))
+        part[:, :cut] = h[:, :cut]
+        Image.fromarray(part.astype(np.uint8), "RGBA").save(os.path.join(OUT, name + ".png"), optimize=True)
     layout["heart_size"] = [full.width, full.height]
 
     with open(os.path.join(OUT, "ui_layout.json"), "w") as f:

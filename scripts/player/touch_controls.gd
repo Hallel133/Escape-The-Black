@@ -18,6 +18,7 @@ var _buttons := [
 	{"label": "DROP", "action": "drop", "anchor": Vector2(-235, -95), "r": 46.0},
 	{"label": "CROUCH", "action": "crouch", "anchor": Vector2(-95, -300), "r": 46.0},
 	{"label": "RUN", "action": "sprint", "anchor": Vector2(-235, -225), "r": 46.0},
+	{"label": "JUMP", "action": "jump", "anchor": Vector2(-205, -365), "r": 44.0},
 	{"label": "LIGHT", "action": "flashlight", "anchor": Vector2(-150, 160), "r": 38.0},
 	{"label": "II", "action": "pause", "anchor": Vector2(-55, 160), "r": 34.0},
 	{"label": "SWAP", "action": "swap", "anchor": Vector2(-250, 160), "r": 38.0, "needs": "two_hands"},

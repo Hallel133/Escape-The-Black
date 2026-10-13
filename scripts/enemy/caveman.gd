@@ -48,7 +48,7 @@ var _say_t := 0.0
 func _ready() -> void:
 	add_to_group("caveman")
 	collision_layer = GameState.L_HERMIT
-	collision_mask = GameState.L_WORLD | GameState.L_DOOR
+	collision_mask = GameState.L_WORLD | GameState.L_DOOR | GameState.L_ROOF
 	var cs := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.4
@@ -310,7 +310,7 @@ func _can_see_player() -> bool:
 	var flat_to := Vector3(to.x, 0, to.z).normalized()
 	if dist > 2.5 and forward.normalized().dot(flat_to) < cos(deg_to_rad(65)):
 		return false
-	var q := PhysicsRayQueryParameters3D.create(eye, target, GameState.L_WORLD | GameState.L_DOOR)
+	var q := PhysicsRayQueryParameters3D.create(eye, target, GameState.L_WORLD | GameState.L_DOOR | GameState.L_ROOF)
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 

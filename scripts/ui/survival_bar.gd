@@ -20,6 +20,10 @@ var _frame: TextureRect
 var _tex := {}
 var _flash := 0.0
 var _shake := 0.0
+## Fear: each heartbeat (from the HUD) kicks the hearts; it decays between beats.
+var _pulse := 0.0
+var _fear := 0.0
+var _shown := []
 var _t := 0.0
 
 
@@ -27,7 +31,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	scale = Vector2.ONE * SCALE
-	for k in ["heart_full", "heart_half", "heart_empty", "hunger_frame", "hunger_fill"]:
+	for k in ["heart_full", "heart_q3", "heart_half", "heart_q1", "heart_empty", "hunger_frame", "hunger_fill"]:
 		_tex[k] = load(UI + k + ".png")
 	_hearts_box = Control.new()
 	_hearts_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -69,20 +73,61 @@ func _exit_tree() -> void:
 		GameState.health_changed.disconnect(_on_health)
 
 
+## Health is in quarter hearts: four per heart.
+func _heart_tex(i: int, health: int) -> Texture2D:
+	var v := health - i * 4
+	if v >= 4:
+		return _tex.heart_full
+	return [_tex.heart_empty, _tex.heart_q1, _tex.heart_half, _tex.heart_q3][maxi(v, 0)]
+
+
 func refresh() -> void:
 	for i in _hearts.size():
-		var v := GameState.health - i * 2
-		_hearts[i].texture = _tex.heart_full if v >= 2 else (_tex.heart_half if v == 1 else _tex.heart_empty)
+		_hearts[i].texture = _heart_tex(i, GameState.health)
 	_hunger.value = GameState.hunger
 
 
-func _on_health(_value: int, change: int) -> void:
-	refresh()
+func _on_health(value: int, change: int) -> void:
 	if change < 0:
+		# The lost part of each heart breaks away: the old heart drops, swells and fades.
+		var before := value - change
+		for i in _hearts.size():
+			var old := _heart_tex(i, before)
+			if old != _heart_tex(i, value):
+				_drain(i, old)
 		_flash = 1.0
 		_shake = 0.35
+		Sfx.play("hurt", -5.0, randf_range(0.95, 1.08))
 	elif change > 0:
 		_flash = -0.6
+	refresh()
+
+
+func _drain(i: int, old: Texture2D) -> void:
+	var ghost := TextureRect.new()
+	ghost.texture = old
+	ghost.size = HEART_SIZE
+	ghost.position = _hearts[i].position
+	ghost.pivot_offset = HEART_SIZE / 2.0
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.modulate = Color(1.6, 0.5, 0.5, 1.0)
+	_hearts_box.add_child(ghost)
+	var tw := ghost.create_tween().set_parallel(true)
+	tw.tween_property(ghost, "position:y", ghost.position.y + 70.0, 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(ghost, "scale", Vector2.ONE * 1.3, 0.7)
+	tw.tween_property(ghost, "modulate:a", 0.0, 0.7)
+	tw.chain().tween_callback(ghost.queue_free)
+
+
+## One heartbeat of fear (the HUD calls this in time with the heartbeat
+## sound). `strength` 0..1 grows as he gets closer.
+func beat(strength: float) -> void:
+	_pulse = 1.0
+	_fear = strength
+
+
+func calm() -> void:
+	_fear = 0.0
 
 
 func _process(delta: float) -> void:
@@ -91,6 +136,9 @@ func _process(delta: float) -> void:
 	# Hunger bar pulses when you are starving.
 	var low := GameState.hunger < 25.0
 	_frame.modulate = Color(1, 1, 1) if not low else Color(1, 0.75 + 0.25 * sin(_t * 6.0), 0.75 + 0.25 * sin(_t * 6.0))
+	# Fear: the hearts thump with each heartbeat and blush red.
+	_pulse = maxf(0.0, _pulse - delta * 5.0)
+	var thump := _pulse * _pulse * (0.06 + 0.12 * _fear)
 	# Damage: hearts flash white-red and shake; healing: a soft green pulse.
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - delta * 2.5)
@@ -99,7 +147,7 @@ func _process(delta: float) -> void:
 		_flash = minf(0.0, _flash + delta * 1.5)
 		_hearts_box.modulate = Color(1.0 + _flash * 0.4, 1.0, 1.0 + _flash * 0.4)
 	else:
-		_hearts_box.modulate = Color.WHITE
+		_hearts_box.modulate = Color(1.0, 1.0 - _fear * 0.25 * _pulse, 1.0 - _fear * 0.25 * _pulse)
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - delta)
 		_hearts_box.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake * 60.0
@@ -107,5 +155,5 @@ func _process(delta: float) -> void:
 		_hearts_box.position = Vector2.ZERO
 	# The last heart beats when you are close to fainting.
 	for i in _hearts.size():
-		var beat := GameState.health <= 2 and i == 0
-		_hearts[i].scale = Vector2.ONE * (1.0 + (0.08 * maxf(0.0, sin(_t * 7.0)) if beat else 0.0))
+		var weak := GameState.health <= 4 and i == 0
+		_hearts[i].scale = Vector2.ONE * (1.0 + thump + (0.08 * maxf(0.0, sin(_t * 7.0)) if weak else 0.0))

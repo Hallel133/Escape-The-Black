@@ -174,10 +174,33 @@ static func room(parent: Node3D, center: Vector3, w: float, d: float, h: float, 
 		if show:
 			box(parent, Vector3(t, lintel_h, door_w) if along_z else Vector3(door_w, lintel_h, t), lp, color.darkened(0.1), false, 0.0, 1, wall_mat)
 		outside = center + off * (1.0 + 1.6 / off.length())
-	# Roof (visual only so the navmesh stays walkable inside).
+	# Roof: a prism (ridge along Z) with a solid roof volume on L_ROOF.
 	if show:
 		mesh(parent, prism(Vector3(w + 0.8, 1.4, d + 0.8)), roof_color, center + Vector3(0, h + 0.7, 0), Vector3.ZERO, 0.0, roof_mat)
+		var hw := (w + 0.8) / 2.0
+		var hd := (d + 0.8) / 2.0
+		roof_volume(parent, center, [
+			Vector3(-hw, h, -hd), Vector3(hw, h, -hd), Vector3(-hw, h, hd), Vector3(hw, h, hd),
+			Vector3(0, h + 1.4, -hd), Vector3(0, h + 1.4, hd)])
 	return outside
+
+
+## A solid roof: the convex hull of `points` (relative to `center`), from the
+## top of the walls up to the roof surface, so nobody walks or falls through
+## a roof or slips in under its edge. Standing on it is fine.
+static func roof_volume(parent: Node3D, center: Vector3, points: Array) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "Roof"
+	body.collision_layer = GameState.L_ROOF
+	body.collision_mask = 0
+	body.position = center
+	parent.add_child(body)
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = PackedVector3Array(points)
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	return body
 
 
 static func _wall(parent: Node3D, size: Vector3, pos: Vector3, color: Color, material: Material, show: bool) -> void:

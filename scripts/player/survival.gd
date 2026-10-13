@@ -2,7 +2,8 @@ class_name Survival
 extends Node
 ## Hunger and health over time. Hunger drains; an empty stomach growls (he
 ## can hear it) and then starts to hurt. A full stomach slowly heals.
-## Hard landings hurt too. At 0 health you faint (main.gd handles that).
+## A hard landing costs a quarter heart (never more, and it can't kill you).
+## At 0 health you faint (main.gd handles that). Health is in quarter hearts.
 
 ## Seconds from full to empty on Normal (sprinting burns it faster).
 const DRAIN_TIME := 600.0
@@ -10,8 +11,10 @@ const GROWL_BELOW := 25.0
 const STARVE_EVERY := 15.0
 const REGEN_ABOVE := 70.0
 const REGEN_EVERY := 40.0
-## Landing speed (m/s) that starts to hurt: about a 2.5 m drop.
-const FALL_SAFE := 9.0
+## Landing speed (m/s) that hurts: the same hard landing that knocks you down.
+const FALL_SAFE := Player.HARD_LANDING
+## Damage for one hard landing: a quarter heart.
+const FALL_DAMAGE := 1
 
 var player: Player
 var active := true
@@ -53,8 +56,7 @@ func _process(delta: float) -> void:
 		if _starve_t <= 0.0:
 			_starve_t = STARVE_EVERY
 			GameState.say("You are starving.")
-			Sfx.play("hurt", -6.0, 0.9)
-			GameState.hurt(1, "starved")
+			GameState.hurt(2, "starved")
 	else:
 		_starve_t = STARVE_EVERY
 
@@ -62,16 +64,15 @@ func _process(delta: float) -> void:
 		_regen_t -= delta
 		if _regen_t <= 0.0:
 			_regen_t = REGEN_EVERY
-			GameState.heal(1)
+			GameState.heal(2)
 	else:
 		_regen_t = REGEN_EVERY
 
 
+## Player.landed fires once per landing, so one fall is one quarter heart.
 func _on_landed(speed: float) -> void:
 	if speed <= FALL_SAFE or not active:
 		return
-	var damage := 1 + int((speed - FALL_SAFE) / 2.5)
-	Sfx.play("hurt", 0.0)
 	NoiseBus.emit_noise(player.global_position, 0.8, "player")
 	GameState.say("You land hard.")
-	GameState.hurt(damage, "fell")
+	GameState.hurt(FALL_DAMAGE, "fell", false)

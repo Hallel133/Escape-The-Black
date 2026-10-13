@@ -4,7 +4,7 @@ extends Node3D
 ## hiding spots, noise traps, and the navigation mesh the Caveman walks on.
 ##
 ## North is -Z. Layout (top view):
-##                 dock (N)
+##               north beach (N)
 ##   bunker
 ##  stone circle   HUT (0,0)   radio hill + tower (E)
 ##     lighthouse          shed (SE)
@@ -29,7 +29,8 @@ var player_spawn := Vector3.ZERO
 var player_spawn_yaw := PI
 var caveman_spawn := Vector3.ZERO
 var waypoints: Array[Vector3] = []
-var dock_start_z := -55.0
+## Where the north beach meets the sea (on the line x = 0).
+var north_shore_z := -55.0
 ## The wrecked boat on the south beach, where day 1 starts.
 var wreck: Node3D
 ## The same wreck as an escape station (patch, nail, fuel, start).
@@ -37,10 +38,8 @@ var boat_station: BoatStation
 ## The Caveman's campfire by his hut.
 var campfire_pos := Vector3.ZERO
 var campfire: Campfire
-## How far from the centre the player may walk (the sea beyond).
+## How far from the centre the player may walk: the island's barrier (the sea beyond).
 const PLAY_RADIUS := 64.0
-## Piers that stick out past PLAY_RADIUS and are still walkable (x, z rects).
-var _walk_out: Array[Rect2] = []
 ## Escape #4 (west beach) and where its bamboo grows.
 var raft_station: RaftStation
 var bamboo_stand: BambooStand
@@ -93,7 +92,7 @@ func build(run_seed: int) -> void:
 	_build_terrain()
 	_build_ocean()
 	_build_hut()
-	_build_dock()
+	_build_north_beach()
 	_build_radio_hill()
 	_build_circle()
 	_build_lighthouse()
@@ -318,15 +317,9 @@ func _hide(lbl: String, pos: Vector3, size: Vector3, exit_pt: Vector3, cam_h: fl
 	return h
 
 
-## True where the player is allowed to stand (inside the island's edge, or on a pier).
+## True where the player is allowed to stand: inside the island's barrier.
 func in_bounds(p: Vector3) -> bool:
-	var v := Vector2(p.x, p.z)
-	if v.length() <= PLAY_RADIUS:
-		return true
-	for r in _walk_out:
-		if r.has_point(v):
-			return true
-	return false
+	return Vector2(p.x, p.z).length() <= PLAY_RADIUS
 
 
 ## Every place an item can spawn (for tests and debug).
@@ -357,8 +350,27 @@ func _light(pos: Vector3, color: Color, energy: float, rng: float) -> OmniLight3
 func _cabin(model: String, c: Vector3, w: float, d: float, h: float, door: String, wall_mat: Material, roof_mat: Material) -> void:
 	var show := not Assets.has_model(model)
 	LowPoly.room(nav, c, w, d, h, door, Color.WHITE, 1.6, Color.WHITE, wall_mat, roof_mat, show)
-	if not show:
-		_model(model, c - Vector3(0, 0.02, 0), 0.0)
+	if show:
+		return
+	_model(model, c - Vector3(0, 0.02, 0), 0.0)
+	# Solid roofs matching tools/blender/buildings.py.
+	if model == "cabin_hut":
+		# Gable, ridge along X: rise 1.4, overhang 0.45.
+		var rise := 1.4
+		var ov := 0.45
+		var hw := w / 2.0 + ov
+		var hd := d / 2.0 + ov
+		var eave := h - ov * rise / (d / 2.0)
+		LowPoly.roof_volume(nav, c, [
+			Vector3(-hw, eave, -hd), Vector3(hw, eave, -hd), Vector3(-hw, eave, hd), Vector3(hw, eave, hd),
+			Vector3(-hw, h + rise + 0.05, 0), Vector3(hw, h + rise + 0.05, 0)])
+	else:
+		# Corrugated lean-to, high on the north side (-Z): from h + 0.15 to h + 0.7.
+		var ox := w / 2.0 + 0.4
+		var oz := d / 2.0 + 0.5
+		LowPoly.roof_volume(nav, c, [
+			Vector3(-ox, h, -oz), Vector3(ox, h, -oz), Vector3(-ox, h, oz), Vector3(ox, h, oz),
+			Vector3(-ox, h + 0.73, -oz), Vector3(ox, h + 0.73, -oz), Vector3(-ox, h + 0.18, oz), Vector3(ox, h + 0.18, oz)])
 
 
 func _build_hut() -> void:
@@ -408,26 +420,16 @@ func _build_hut() -> void:
 	player_spawn_yaw = PI
 
 
-func _build_dock() -> void:
-	# Walk north from the hut until the ground drops to dock height.
+func _build_north_beach() -> void:
+	# Walk north from the hut until the ground drops to the waterline.
 	var z := -20.0
 	while z > -90.0 and height_at(0.0, z) > 0.75:
 		z -= 0.5
-	dock_start_z = z
-	var deck_len := 16.0
-	var mid := Vector3(0, 0.65, dock_start_z + 1.0 - deck_len / 2.0)
-	var wood := _tex("planks", 0.7, Color(0.75, 0.72, 0.68))
-	LowPoly.box(nav, Vector3(2.4, 0.3, deck_len), mid, Color.WHITE, true, 0.0, 1, wood)
-	# The pier reaches past the island's edge: let the player walk all of it.
-	_walk_out.append(Rect2(mid.x - 1.6, mid.z - deck_len / 2.0 - 0.6, 3.2, deck_len + 1.2))
-	for i in 6:
-		for x: float in [-1.1, 1.1]:
-			LowPoly.mesh(nav, LowPoly.cylinder(0.13, 0.15, 2.6, 10), Color.WHITE, Vector3(x, -0.55, dock_start_z - i * 3.0), Vector3.ZERO, 0.0, _tex("bark", 0.8, Color(0.6, 0.55, 0.5)))
-	# An old mooring post and a coil of rope: the boat that was here is long gone.
-	_spot(Vector3(-0.4, 0.82, dock_start_z - 14.0))
-	_spot(ground(-6.0, dock_start_z + 5.0))
-	# Barrel on the beach.
-	_barrel(ground(4.0, dock_start_z + 4.0))
+	north_shore_z = z
+	# A washed-up barrel to hide in, and two places where things wash up.
+	_spot(ground(-6.0, north_shore_z + 5.0))
+	_spot(ground(7.0, north_shore_z + 7.0))
+	_barrel(ground(4.0, north_shore_z + 4.0))
 
 
 func _barrel(pos: Vector3) -> void:
@@ -648,13 +650,13 @@ func _build_props() -> void:
 	forest.plant(self, _rng, nav)
 
 
-## True near buildings, the campfire, and (with `paths`) the dock path.
+## True near buildings, the campfire, and (with `paths`) the path to the north beach.
 func near_landmark(p: Vector2, extra: float, paths := true) -> bool:
 	for zone in _flat_zones:
 		if p.distance_to(zone[0]) < zone[1] + extra:
 			return true
 	if paths and absf(p.x) < 6.0 and p.y < -8.0:
-		return true  # keep the path to the dock clear
+		return true  # keep the path to the north beach clear
 	if p.distance_to(HUT + Vector2(3.5, 8.0)) < 5.0:
 		return true
 	for c: Vector2 in [Vector2(15, -25), Vector2(-15, 26), Vector2(48, -6)]:
@@ -866,7 +868,7 @@ func _build_wild_hides() -> void:
 
 
 func _build_traps() -> void:
-	var targets := [RADIO, CIRCLE, LIGHTHOUSE, SHED, BUNKER, Vector2(0, dock_start_z), Vector2(-20, -10), Vector2(25, -20)]
+	var targets := [RADIO, CIRCLE, LIGHTHOUSE, SHED, BUNKER, Vector2(0, north_shore_z + 6.0), Vector2(-20, -10), Vector2(25, -20)]
 	for i in targets.size():
 		var to: Vector2 = targets[i]
 		var t := _rng.randf_range(0.4, 0.7)
@@ -895,7 +897,7 @@ func add_learned_trap(near: Vector3) -> void:
 func _build_waypoints() -> void:
 	var pts := [
 		HUT + Vector2(0, 6), HUT + Vector2(-6, -5), HUT + Vector2(6, -5),
-		Vector2(0, dock_start_z + 4.0), Vector2(1.0, dock_start_z - 6.0),
+		Vector2(0, north_shore_z + 4.0), Vector2(1.0, north_shore_z + 12.0),
 		RADIO + Vector2(-5, 0), TOWER + Vector2(0, -3.5),
 		CIRCLE + Vector2(5, 0), CIRCLE + Vector2(0, -4),
 		LIGHTHOUSE + Vector2(5, -4), SHED + Vector2(-2, -4), BUNKER + Vector2(5, 0),
@@ -914,7 +916,7 @@ func _build_waypoints() -> void:
 func _build_locations() -> void:
 	locations["Hut"] = player_spawn
 	locations["Wreck"] = wreck_spawn
-	locations["Dock"] = Vector3(0, 1.0, dock_start_z - 6.0)
+	locations["North beach"] = ground(0.0, north_shore_z + 4.0) + Vector3(0, 0.1, 0)
 	locations["Radio shack"] = ground_v(RADIO + Vector2(-4, 0)) + Vector3(0, 0.1, 0)
 	var t := ground_v(TOWER)
 	locations["Tower top"] = Vector3(t.x, t.y + 9.25, t.z - 0.4)

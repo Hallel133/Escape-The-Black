@@ -3,12 +3,12 @@ extends Interactable
 ## Something to eat. Eating fills the hunger bar (and sometimes heals) and
 ## doesn't take your hand. New food grows back every day.
 
-## kind: [name, hunger filled, half hearts healed, model, noise, message]
+## kind: [name, hunger filled, quarter hearts healed, model, noise, message]
 const KINDS := {
 	"banana": ["Bananas", 22.0, 0, "food_banana", 0.2, "Sweet. Your stomach stops twisting."],
-	"coconut": ["Coconut", 30.0, 1, "food_coconut", 0.9, "You crack it on a rock. Loud... but it's worth it."],
+	"coconut": ["Coconut", 30.0, 2, "food_coconut", 0.9, "You crack it on a rock. Loud... but it's worth it."],
 	"berries": ["Berries", 14.0, 0, "food_berries", 0.15, "A handful of sour berries."],
-	"meat": ["Roasted Meat", 55.0, 2, "food_meat", 0.3, "You eat it fast. You don't ask what it was."],
+	"meat": ["Roasted Meat", 55.0, 4, "food_meat", 0.3, "You eat it fast. You don't ask what it was."],
 }
 
 var kind := "banana"

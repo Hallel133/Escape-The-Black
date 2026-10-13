@@ -412,23 +412,47 @@ func _process(delta: float) -> void:
 	_update_danger(delta)
 
 
+## Fear when he is near: a red vignette and a heartbeat that speeds up as he
+## gets closer, and the hearts thump with it. It switches on under FEAR_ON
+## metres and only off again past FEAR_OFF, so standing at the edge doesn't
+## make it flicker; the strength itself is smoothed too.
+const FEAR_ON := 16.0
+const FEAR_OFF := 21.0
+var afraid := false
+var _danger := 0.0
+
+
 func _update_danger(delta: float) -> void:
-	if caveman == null or player.input_locked:
+	if caveman == null or player.input_locked and not player.knocked_down:
 		_vignette_mat.set_shader_parameter("intensity", 0.45)
 		return
 	var d := caveman.global_position.distance_to(player.global_position)
-	var danger := clampf(1.0 - (d - 4.0) / 18.0, 0.0, 1.0)
-	if caveman.state == Caveman.State.CHASE:
-		danger = maxf(danger, 0.75)
-	elif caveman.state == Caveman.State.STUNNED:
-		danger *= 0.3
-	_vignette_mat.set_shader_parameter("intensity", 0.45 + danger * 0.45)
-	_vignette_mat.set_shader_parameter("tint", Color(0, 0, 0).lerp(Color(0.45, 0.0, 0.0), danger))
-	if danger > 0.25:
+	var chasing := caveman.state == Caveman.State.CHASE
+	if not afraid and (d < FEAR_ON or chasing):
+		afraid = true
+	elif afraid and d > FEAR_OFF and not chasing:
+		afraid = false
+		if survival:
+			survival.calm()
+	var target := 0.0
+	if afraid:
+		target = clampf(1.0 - (d - 3.0) / (FEAR_OFF - 3.0), 0.15, 1.0)
+		if chasing:
+			target = maxf(target, 0.75)
+		if caveman.state == Caveman.State.STUNNED:
+			target *= 0.3
+	_danger = move_toward(_danger, target, delta * 0.8)
+	_vignette_mat.set_shader_parameter("intensity", 0.45 + _danger * 0.45)
+	_vignette_mat.set_shader_parameter("tint", Color(0, 0, 0).lerp(Color(0.45, 0.0, 0.0), _danger))
+	if afraid:
 		_heart_t -= delta
 		if _heart_t <= 0.0:
-			_heart_t = lerpf(1.3, 0.42, danger)
-			Sfx.play("heartbeat", lerpf(-12.0, 0.0, danger))
+			_heart_t = lerpf(1.2, 0.4, _danger)
+			Sfx.play("heartbeat", lerpf(-14.0, -1.0, _danger))
+			if survival:
+				survival.beat(_danger)
+	else:
+		_heart_t = 0.0
 
 
 func _on_message(text: String) -> void:

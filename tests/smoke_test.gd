@@ -52,7 +52,8 @@ func _run() -> void:
 	check(island.nav.navigation_mesh.get_polygon_count() > 100, "navmesh baked (%d polygons)" % island.nav.navigation_mesh.get_polygon_count())
 	check(island.height_at(0, 0) > 0.5, "hut stands above the sea")
 	check(island.forest.trees_planted > 150, "forest planted (%d trees)" % island.forest.trees_planted)
-	check(island.dock_start_z < -30.0, "dock found on the north shore (z=%.1f)" % island.dock_start_z)
+	check(island.north_shore_z < -30.0, "north shore found (z=%.1f)" % island.north_shore_z)
+	check(island.find_child("*Dock*", true, false) == null and not island.locations.has("Dock") and not ("dock_start_z" in island), "the dock is gone")
 	for id in ["planks", "nails", "hammer", "sparkplug", "fuel", "battery", "wire", "fuse", "booster", "idol",
 			"machete", "rope", "tarp", "lens", "oil", "lighter", "key", "crowbar"]:
 		check(island.count_items(id) == 1, "one %s on the island" % id)
@@ -75,16 +76,24 @@ func _run() -> void:
 	check(player.global_position.distance_to(island.wreck_spawn) < 1.5, "day 1 starts by the wreck")
 	check(player.flashlight_on, "flashlight is on after the intro")
 
-	print("Dock")
-	# Walk from the start of the pier to its far end (past the island's edge radius).
+	print("Barrier")
+	# Walk (and jump) north off the beach: the island's barrier stops you.
 	var back_to := player.global_position
-	player.teleport_to(Vector3(0, 0.95, island.dock_start_z - 4.0))
+	player.teleport_to(island.ground(0.0, island.north_shore_z + 3.0) + Vector3(0, 0.1, 0))
 	player.set_look(0.0)
 	await frames(2)
 	Input.action_press("move_forward")
-	await seconds(3.2)
+	Input.action_press("sprint")
+	for i in 6:
+		Input.action_press("jump")
+		await frames(2)
+		Input.action_release("jump")
+		await seconds(0.6)
+	Input.action_release("sprint")
 	Input.action_release("move_forward")
-	check(player.global_position.z < -Island.PLAY_RADIUS - 2.0, "can walk to the end of the dock (z=%.1f)" % player.global_position.z)
+	await seconds(0.8)
+	var r := Vector2(player.global_position.x, player.global_position.z).length()
+	check(r <= Island.PLAY_RADIUS + 0.5 and island.height_at(player.global_position.x, player.global_position.z) >= -0.65, "the barrier holds, even jumping (r=%.1f, y=%.2f, ground %.2f)" % [r, player.global_position.y, island.height_at(player.global_position.x, player.global_position.z)])
 	player.teleport_to(back_to)
 
 	print("Debug (Konami code)")
@@ -112,14 +121,14 @@ func _run() -> void:
 	NoiseBus.emit_noise(far + Vector3(60, 0, 0), 0.3, "player")
 	check(caveman.state == Caveman.State.PATROL, "quiet far noise is ignored")
 
-	# Put the player on the dock in front of him with the flashlight on.
-	var dock_a := Vector3(0, 0.9, island.dock_start_z - 2.0)
-	var dock_b := Vector3(0, 0.9, island.dock_start_z - 9.0)
+	# Put the player on the open beach in front of him with the flashlight on.
+	var beach_a := island.ground(0.0, island.north_shore_z + 9.0) + Vector3(0, 0.1, 0)
+	var beach_b := island.ground(0.0, island.north_shore_z + 3.0) + Vector3(0, 0.1, 0)
 	caveman.enabled = false
-	caveman.reset_to(dock_a)
+	caveman.reset_to(beach_a)
 	caveman._ignore_sight_t = 0.0
-	caveman.rotation.y = PI  # face -Z (along the dock)
-	player.teleport_to(dock_b)
+	caveman.rotation.y = PI  # face -Z (towards the sea, and the player)
+	player.teleport_to(beach_b)
 	player.set_flashlight(true)
 	await frames(3)
 	caveman._sense()
@@ -322,11 +331,107 @@ func _run() -> void:
 	check(GameState.health < GameState.MAX_HEALTH, "starving hurts (%d)" % GameState.health)
 	GameState.set_hunger(50.0)
 	GameState.set_health(GameState.MAX_HEALTH)
-	player.landed.emit(16.0)
-	check(GameState.health < GameState.MAX_HEALTH - 2, "a long fall hurts (%d)" % GameState.health)
+	var ghosts_before: int = main.hud.survival._hearts_box.get_child_count()
+	GameState.hurt(1, "test")
+	check(main.hud.survival._hearts_box.get_child_count() > ghosts_before, "losing health: the lost piece of the heart breaks away")
 	GameState.set_health(GameState.MAX_HEALTH)
 	tree.apply_fate("curse")
-	check(GameState.health == GameState.MAX_HEALTH - 4, "the curse burns 2 hearts (%d)" % GameState.health)
+	check(GameState.health == GameState.MAX_HEALTH - 8, "the curse burns 2 hearts (%d)" % GameState.health)
+	caveman.enabled = false
+
+	print("Jumping")
+	var flat := island.ground_v(Island.CIRCLE + Vector2(6, 5)) + Vector3(0, 0.1, 0)
+	player.teleport_to(flat)
+	GameState.set_health(GameState.MAX_HEALTH)
+	await seconds(0.5)
+	var ground_y := player.global_position.y
+	Input.action_press("jump")
+	await frames(2)
+	Input.action_release("jump")
+	var peak := ground_y
+	var t := 0.0
+	var pressed_again := false
+	while t < 1.5:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		peak = maxf(peak, player.global_position.y)
+		if not pressed_again and t > 0.2:
+			pressed_again = true  # a second jump in the air does nothing
+			Input.action_press("jump")
+			await frames(2)
+			Input.action_release("jump")
+	check(peak - ground_y > 0.6 and peak - ground_y < 1.4, "jump: about a metre up, no double jump (%.2f m)" % (peak - ground_y))
+	check(player.is_on_floor() and absf(player.global_position.y - ground_y) < 0.15, "lands back on the ground")
+	check(GameState.health == GameState.MAX_HEALTH and not player.knocked_down, "a normal jump doesn't hurt")
+
+	print("Falling")
+	var hits := [0]
+	var count_hits := func(_v, c): if c < 0: hits[0] += 1
+	GameState.health_changed.connect(count_hits)
+	player.teleport_to(flat + Vector3(0, 7.0, 0))
+	t = 0.0
+	while not player.knocked_down and t < 3.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	await seconds(0.4)
+	check(player.knocked_down and player.input_locked and player.head.position.y < 0.8, "a hard landing knocks you down (head at %.2f m)" % player.head.position.y)
+	check(GameState.health == GameState.MAX_HEALTH - 1 and hits[0] == 1, "a fall costs exactly a quarter heart, once (%d, %d hits)" % [GameState.health, hits[0]])
+	await seconds(1.0)
+	check(player.knocked_down, "you stay down for a moment")
+	t = 0.0
+	while player.knocked_down and t < 4.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	check(not player.knocked_down and not player.input_locked and absf(player.head.position.y - Player.STAND_EYE) < 0.05, "then you get up and can move again")
+	GameState.set_health(1)
+	hits[0] = 0
+	player.teleport_to(flat + Vector3(0, 9.0, 0))
+	await seconds(3.5)
+	check(GameState.health == 1 and hits[0] == 0, "a fall can't kill you (%d)" % GameState.health)
+	GameState.health_changed.disconnect(count_hits)
+	t = 0.0
+	while player.knocked_down and t < 4.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	player.teleport_to(flat + Vector3(0, 9.0, 0))
+	await seconds(0.6)
+	player.teleport_to(flat)
+	check(not player.knocked_down and not player.input_locked, "being moved (caught) mid-fall cancels the fall animation")
+
+	print("Roofs")
+	var hut := island.ground_v(Island.HUT)
+	var down_ray := PhysicsRayQueryParameters3D.create(hut + Vector3(0, 12, 0), hut + Vector3(0, 0.5, 0), GameState.L_ROOF)
+	var roof_hit := player.get_world_3d().direct_space_state.intersect_ray(down_ray)
+	check(not roof_hit.is_empty() and roof_hit.position.y > hut.y + 2.3, "the hut has a solid roof")
+	player.teleport_to(hut + Vector3(1.0, 5.5, 0))
+	await seconds(1.5)
+	check(player.global_position.y > hut.y + 2.3, "you stand on the roof, not fall through it (y=%.1f)" % (player.global_position.y - hut.y))
+	await seconds(3.0)
+	var nav_map := player.get_world_3d().navigation_map
+	var inside := NavigationServer3D.map_get_closest_point(nav_map, hut + Vector3(0, 0.3, 0))
+	check(inside.distance_to(hut) < 0.8, "the room under the roof is still walkable for him")
+	for room: Vector2 in [Island.RADIO, Island.SHED, Island.BUNKER]:
+		var c3 := island.ground_v(room)
+		var hit := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(c3 + Vector3(0, 12, 0), c3 + Vector3(0, 0.5, 0), GameState.L_ROOF))
+		check(not hit.is_empty(), "roof over %s" % room)
+
+	print("Fear")
+	player.teleport_to(flat)
+	main.hud.afraid = false
+	caveman.reset_to(flat + Vector3(18, 0, 0))
+	caveman._enter(Caveman.State.PATROL)
+	await seconds(0.3)
+	check(not main.hud.afraid, "at 18 m: not yet afraid")
+	caveman.global_position = flat + Vector3(10, 0, 0)
+	await seconds(0.3)
+	check(main.hud.afraid, "at 10 m: afraid, heart pounding")
+	caveman.global_position = flat + Vector3(18, 0, 0)
+	await seconds(0.3)
+	check(main.hud.afraid, "back at 18 m: still afraid (no flicker at the edge)")
+	caveman.global_position = flat + Vector3(26, 0, 0)
+	await seconds(0.3)
+	check(not main.hud.afraid, "at 26 m: calm again")
+	caveman.reset_to(island.far_waypoint(player.global_position))
 	caveman.enabled = false
 	print("Faint")
 	var day_was := GameState.day
@@ -335,7 +440,7 @@ func _run() -> void:
 	await seconds(8.5)
 	check(GameState.day == day_was + 1, "fainting costs a day (%d -> %d)" % [day_was, GameState.day])
 	check(player.global_position.distance_to(island.player_spawn) < 1.0, "you wake up in his hut")
-	check(GameState.health == 6 and GameState.hunger >= 59.0, "you wake up weak and hungry (%d hp, %.0f food)" % [GameState.health, GameState.hunger])
+	check(GameState.health == 12 and GameState.hunger >= 59.0, "you wake up weak and hungry (%d/20, %.0f food)" % [GameState.health, GameState.hunger])
 	check(not player.input_locked, "and can move again")
 
 	print("Voice")

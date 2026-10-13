@@ -13,6 +13,12 @@ const SPRINT_SPEED := 5.8
 const STAND_EYE := 1.6
 const CROUCH_EYE := 0.95
 const GRAVITY := 18.0
+## About a 1 m jump.
+const JUMP_VELOCITY := 6.0
+## Grace time to jump just after running off an edge.
+const COYOTE_TIME := 0.12
+## Landing faster than this (m/s, about a 2.25 m drop) knocks you down.
+const HARD_LANDING := 9.0
 const ISLAND_LIMIT := 64.0
 const REACH := 2.8
 
@@ -44,12 +50,17 @@ var _mouse_sens := 0.0025
 var _last_safe := Vector3.ZERO
 var climbing := false
 var _climb_id := 0
+## Knocked down by a hard landing (lying on the ground, then getting up).
+var knocked_down := false
+var _coyote := 0.0
+var _land_dip := 0.0
+var _fall_look := 0.0
 
 
 func _ready() -> void:
 	add_to_group("player")
 	collision_layer = GameState.L_PLAYER
-	collision_mask = GameState.L_WORLD | GameState.L_DOOR
+	collision_mask = GameState.L_WORLD | GameState.L_DOOR | GameState.L_ROOF
 	floor_max_angle = deg_to_rad(50)
 
 	var cs := CollisionShape3D.new()
@@ -84,7 +95,7 @@ func _ready() -> void:
 
 	_ray = RayCast3D.new()
 	_ray.target_position = Vector3(0, 0, -REACH)
-	_ray.collision_mask = GameState.L_WORLD | GameState.L_INTERACT | GameState.L_DOOR
+	_ray.collision_mask = GameState.L_WORLD | GameState.L_INTERACT | GameState.L_DOOR | GameState.L_ROOF
 	_ray.exclude_parent = true
 	camera.add_child(_ray)
 
@@ -146,6 +157,7 @@ func _physics_process(delta: float) -> void:
 		set_flashlight(not flashlight_on)
 	if Input.is_action_just_pressed("crouch"):
 		crouching = not crouching
+	var want_jump := Input.is_action_just_pressed("jump")
 
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move
 	input = input.limit_length(1.0)
@@ -170,15 +182,31 @@ func _physics_process(delta: float) -> void:
 	var airborne := not is_on_floor()
 	if is_on_floor():
 		velocity.y = -0.5
+		_coyote = COYOTE_TIME
 	else:
 		velocity.y -= GRAVITY * delta
+		_coyote -= delta
+	# Jump: only from the ground (or just after leaving it), never in the air.
+	if want_jump and _coyote > 0.0:
+		_coyote = 0.0
+		crouching = false
+		velocity.y = JUMP_VELOCITY
+		_land_dip = 0.06
+		Sfx.play("step", -12.0, 0.8)
+		NoiseBus.emit_noise(global_position, 0.35, "player")
 	var fall_speed := -velocity.y
 	move_and_slide()
-	if airborne and is_on_floor() and fall_speed > 4.0:
+	if airborne and is_on_floor() and fall_speed > 3.0:
+		# Landing: the head dips with the impact, and hard landings knock you down.
+		_land_dip = clampf(fall_speed * 0.018, 0.04, 0.22)
+		Sfx.play("step", lerpf(-12.0, -2.0, clampf(fall_speed / 14.0, 0.0, 1.0)), 0.75)
 		landed.emit(fall_speed)
+		if fall_speed > HARD_LANDING:
+			fall_down()
+			return
 
-	# Stay out of deep water and off the open sea. The dock is fine: it is
-	# above the waterline and counts as in bounds all the way to its end.
+	# The island's barrier: stay out of deep water and off the open sea. It
+	# checks the position itself, so jumping can't get you past it either.
 	var island := _island()
 	var deep := island != null and island.height_at(global_position.x, global_position.z) < -0.6 and global_position.y < 0.3
 	var outside := not island.in_bounds(global_position) if island else Vector2(global_position.x, global_position.z).length() > ISLAND_LIMIT
@@ -189,8 +217,70 @@ func _physics_process(delta: float) -> void:
 		_last_safe = global_position
 
 	_eye = lerpf(_eye, CROUCH_EYE if crouching else STAND_EYE, 10.0 * delta)
-	head.position.y = _eye + (sin(_step_t * TAU) * 0.035 if moving else 0.0)
+	_land_dip = lerpf(_land_dip, 0.0, 9.0 * delta)
+	head.position.y = _eye - _land_dip + (sin(_step_t * TAU) * 0.035 if moving and is_on_floor() else 0.0)
+	# Falling: the view tips down towards the ground and widens a little.
+	var falling := not is_on_floor() and velocity.y < -6.5
+	_fall_look = lerpf(_fall_look, 1.0 if falling else 0.0, (4.0 if falling else 8.0) * delta)
+	camera.rotation.x = -0.35 * _fall_look
+	camera.fov = 72.0 + 10.0 * _fall_look
 	_footsteps(delta, moving, speed)
+
+
+## Hard landing: you crash to the ground, lie there a moment, then get up.
+## Controls come back when you are standing again (a catch cancels it).
+func fall_down() -> void:
+	if knocked_down:
+		return
+	_climb_id += 1
+	var id := _climb_id
+	knocked_down = true
+	input_locked = true
+	velocity = Vector3.ZERO
+	crouching = false
+	Sfx.play("drop", -2.0, 0.55)  # the thud; losing health has its own sound
+	var down := create_tween().set_parallel(true)
+	down.tween_property(head, "position:y", 0.35, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	down.tween_property(camera, "rotation:z", 0.55, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	down.tween_property(camera, "rotation:x", 0.15, 0.28)
+	down.tween_property(camera, "fov", 72.0, 0.28)
+	await _game_time(1.25)
+	if id != _climb_id:
+		return
+	Sfx.play("breath", -8.0, 1.1)
+	var up := create_tween().set_parallel(true)
+	up.tween_property(head, "position:y", STAND_EYE, 1.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	up.tween_property(camera, "rotation:z", 0.0, 1.0).set_trans(Tween.TRANS_SINE)
+	up.tween_property(camera, "rotation:x", 0.0, 1.0).set_trans(Tween.TRANS_SINE)
+	await _game_time(1.25)
+	if id != _climb_id:
+		return
+	_eye = STAND_EYE
+	_fall_look = 0.0
+	_land_dip = 0.0
+	knocked_down = false
+	input_locked = false
+
+
+## Waits `seconds` of unpaused game time.
+func _game_time(seconds: float) -> void:
+	var t := 0.0
+	while t < seconds and is_inside_tree():
+		await get_tree().physics_frame
+		if not get_tree().paused:
+			t += get_physics_process_delta_time()
+
+
+## Puts the head and camera back to normal (after being caught mid-animation).
+func reset_view() -> void:
+	knocked_down = false
+	head.position = Vector3(0, STAND_EYE, 0)
+	head.rotation.z = 0.0
+	camera.rotation = Vector3.ZERO
+	camera.fov = 72.0
+	_eye = STAND_EYE
+	_land_dip = 0.0
+	_fall_look = 0.0
 
 
 ## Debug noclip: fly where the camera looks, through walls. Sprint = up, crouch = down.
@@ -303,7 +393,7 @@ func drop_item() -> void:
 		return
 	var forward := -global_basis.z
 	var from := global_position + Vector3(0, 1.0, 0) + forward * 0.9
-	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -4, 0), GameState.L_WORLD)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -4, 0), GameState.L_WORLD | GameState.L_ROOF)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	var at: Vector3 = hit.position if hit else global_position
 	_island().spawn_pickup(held, at)
@@ -427,10 +517,10 @@ func climb(points: Array[Vector3], face_yaw: float) -> void:
 
 
 func cancel_climb() -> void:
-	if climbing:
+	if climbing or knocked_down:
 		_climb_id += 1
 		climbing = false
-		head.position = Vector3(0, _eye, 0)
+		reset_view()
 
 
 func teleport_to(pos: Vector3) -> void:
