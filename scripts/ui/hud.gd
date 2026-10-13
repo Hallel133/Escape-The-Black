@@ -57,10 +57,14 @@ var cinematic := false
 var _msg_t := 0.0
 var _heart_t := 0.0
 var survival: SurvivalBar
+var _ride_box: VBoxContainer
+var _ride_label: Label
+var _ride_bar: ProgressBar
 var _hurt_flash: ColorRect
 
 
 func _ready() -> void:
+	add_to_group("hud")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -331,6 +335,60 @@ func set_cinematic(on: bool) -> void:
 		touch.visible = not on
 	if not on:
 		_subtitle.text = ""
+
+
+## First person on a vehicle: the gameplay HUD steps aside; a small bar
+## (when `label` is given) shows how far you have got, e.g. to the open sea.
+func set_ride(on: bool, label := "") -> void:
+	_root.visible = not on
+	if touch:
+		touch.visible = not on
+	if _ride_box == null:
+		_ride_box = VBoxContainer.new()
+		_ride_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_ride_box.offset_left = -170
+		_ride_box.offset_right = 170
+		_ride_box.offset_top = -150
+		_ride_box.offset_bottom = -104
+		_ride_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_ride_box)
+		_ride_label = _label(16, HORIZONTAL_ALIGNMENT_CENTER, _ride_box)
+		_ride_bar = ProgressBar.new()
+		_ride_bar.custom_minimum_size = Vector2(340, 10)
+		_ride_bar.show_percentage = false
+		_ride_bar.max_value = 1.0
+		_ride_bar.step = 0.001
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0, 0, 0, 0.5)
+		bg.set_corner_radius_all(4)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.85, 0.75, 0.45, 0.9)
+		fill.set_corner_radius_all(4)
+		_ride_bar.add_theme_stylebox_override("background", bg)
+		_ride_bar.add_theme_stylebox_override("fill", fill)
+		_ride_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ride_box.add_child(_ride_bar)
+	_ride_box.visible = on and label != ""
+	_ride_label.text = label
+	_ride_bar.value = 0.0
+
+
+## A full-screen flash of `color` that fades away over `seconds`.
+func flash(color: Color, seconds: float) -> void:
+	var r := ColorRect.new()
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.color = color
+	add_child(r)
+	var tw := create_tween()
+	tw.tween_property(r, "color:a", 0.0, seconds)
+	tw.tween_callback(r.queue_free)
+	await tw.finished
+
+
+func set_ride_progress(f: float) -> void:
+	if _ride_bar:
+		_ride_bar.value = clampf(f, 0.0, 1.0)
 
 
 func subtitle(text: String, seconds := 3.5) -> void:

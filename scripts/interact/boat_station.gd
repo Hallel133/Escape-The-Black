@@ -8,6 +8,10 @@ var model: Node3D
 var _patch: Node3D
 var _nails: Node3D
 var _rest := Vector3.ZERO
+## At sea (the ending): the boat is moved by the ending, not held in place.
+var sailing := false
+## Where you sit: the stern thwart, by the motor (boat space, bow = +Z).
+const SEAT := Vector3(0.0, 0.62, -0.75)
 
 
 func setup() -> BoatStation:
@@ -36,6 +40,8 @@ func _part(name: String) -> Node3D:
 
 
 func _process(_delta: float) -> void:
+	if sailing:
+		return
 	# The engine shakes the whole boat while it tries to start.
 	if seq_active:
 		var t := Time.get_ticks_msec() / 1000.0
@@ -52,6 +58,15 @@ func start_sequence(label: String, duration: float, noise_every: float, loudness
 ## Where the hull is holed and where the motor hangs (boat space, bow = +Z).
 const HOLE := Vector3(-0.65, 0.8, 0.2)
 const MOTOR := Vector3(0.0, 1.0, -2.75)
+
+
+## Rolls the beached hull upright as she floats (the model lies tilted on
+## the sand). Returns the tween.
+func float_upright(seconds: float) -> Tween:
+	var tw := create_tween().set_parallel(true)
+	for part in [model, _patch, _nails]:
+		tw.tween_property(part, "rotation:z", 0.3, seconds).set_trans(Tween.TRANS_SINE)
+	return tw
 
 
 ## Hides the patch layers (used by the intro, before anything is fixed).

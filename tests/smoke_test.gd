@@ -9,7 +9,7 @@ var main: Node3D
 
 
 func _ready() -> void:
-	get_tree().create_timer(240.0).timeout.connect(func():
+	get_tree().create_timer(900.0).timeout.connect(func():
 		print("TIMEOUT")
 		get_tree().quit(2))
 	await _run()
@@ -290,7 +290,17 @@ func _run() -> void:
 			player.set_held(GameState.next_step(route).item)
 		if not station.seq_active:
 			station.interact(player)
+		var wait_seq := 0.0
+		while not station.seq_active and wait_seq < 8.0:
+			await get_tree().process_frame
+			wait_seq += get_process_delta_time()
 		check(station.seq_active, "%s: final sequence running" % route)
+		if route == "raft":
+			# Pushing off: you are on the raft, and it really moves out.
+			var raft_from := station.global_position
+			await seconds(1.5)
+			check(player.riding and player.ride_node == station and player.global_position.distance_to(player.ride_seat_world()) < 0.05, "raft: you are aboard while it clears the breakers")
+			check(station.global_position.distance_to(raft_from) > 0.5, "raft: it moves out through the surf")
 		station.seq_time = 0.2
 		await seconds(0.5)
 		check(_endings.has(expect[route]), "%s ending reached" % expect[route])
@@ -540,6 +550,49 @@ func _run() -> void:
 	for id in Sfx.VOICE:
 		check(ResourceLoader.exists(Sfx.VOICE_DIR + id + ".ogg"), "narration %s" % id)
 
+	print("Riding out (first person)")
+	main.play_endings = true
+	for e: String in ["boat", "raft", "radio", "aliens", "beacon"]:
+		main._busy = false
+		player.end_ride()
+		player.input_locked = true
+		var near := {"boat": island.wreck_spawn, "raft": island.raft_station.global_position - Vector3(island.raft_station.global_position.x, 0, island.raft_station.global_position.z).normalized() * 3.0,
+			"radio": island.ground_v((Island.RADIO + Island.TOWER) * 0.5 + Vector2(0, -4)), "aliens": island.ground_v(Island.CIRCLE + Vector2(4, 4)),
+			"beacon": island.beacon_station.global_position + Vector3(2.0, 0, 2.0)}
+		var start_at: Vector3 = near[e]
+		player.global_position = island.ground(start_at.x, start_at.z) + Vector3(0, 0.1, 0)
+		var ride := EndingCutscene.new()
+		main.add_child(ride)
+		ride.setup(main)
+		ride.play(e)
+		var waited := 0.0
+		while not (player.riding and ride.vehicle and player.ride_node == ride.vehicle) and waited < 40.0 and not ride._done:
+			await get_tree().process_frame
+			waited += get_process_delta_time()
+		check(player.riding and ride.vehicle != null and player.ride_node == ride.vehicle, "%s: you get on the vehicle (%.1f s)" % [e, waited])
+		if player.riding and ride.vehicle:
+			var v_from := ride.vehicle.global_position
+			# Measure at the very end of each frame (what gets drawn).
+			var probe := SeatProbe.new()
+			probe.player = player
+			main.add_child(probe)
+			var tt := 0.0
+			while tt < 12.0 and not ride._done:
+				await get_tree().process_frame
+				tt += get_process_delta_time()
+			var worst := probe.worst
+			probe.queue_free()
+			var moved := ride.vehicle.global_position.distance_to(v_from)
+			check(worst < 0.02 and moved > 12.0, "%s: you stay in your seat while it travels (%.0f m, off by %.3f m)" % [e, moved, worst])
+		ride.skip()
+		var w2 := 0.0
+		while not ride._done and w2 < 10.0:
+			await get_tree().process_frame
+			w2 += get_process_delta_time()
+		check(ride._done, "%s: the ride ends in the victory" % e)
+		ride.queue_free()
+		await frames(2)
+
 	print("Ending cutscenes")
 	for e: String in EndingCutscene.ENDINGS:
 		var cut := EndingCutscene.new()
@@ -547,8 +600,10 @@ func _run() -> void:
 		cut.setup(main)
 		cut.play(e)
 		await seconds(1.2)
-		check(cut.cam != null and cut.cam.current and main.hud.cinematic, "%s: cutscene is playing" % e)
-		cut.skipped = true
+		var first_person: bool = e in EndingCutscene.RIDES
+		var showing: bool = (player.camera.current and not main.hud._root.visible) if first_person else (cut.cam.current and main.hud.cinematic)
+		check(showing, "%s: the ending is playing (%s)" % [e, "first person" if first_person else "cutscene"])
+		cut.skip()
 		var waited := 0.0
 		while not cut._done and waited < 6.0:
 			await get_tree().process_frame
@@ -612,3 +667,18 @@ func _find(root: Node, type) -> Node:
 		if is_instance_of(c, type):
 			return c
 	return null
+
+
+
+## Runs after everything else each frame and records how far you ever were
+## from your seat on the vehicle.
+class SeatProbe extends Node:
+	var player: Player
+	var worst := 0.0
+
+	func _init() -> void:
+		process_priority = 10000
+
+	func _process(_delta: float) -> void:
+		if player.riding and is_instance_valid(player.ride_node):
+			worst = maxf(worst, player.global_position.distance_to(player.ride_seat_world()))

@@ -55,6 +55,14 @@ var climbing := false
 var _climb_id := 0
 ## Busy with an animated action (pouring, hammering...): you can look, not walk.
 var acting := false
+## Riding a vehicle (boat, raft, helicopter, the UFO's beam): you sit at a
+## seat on it and move with it every frame; you can still look around.
+var riding := false
+var ride_node: Node3D
+var ride_seat := Vector3.ZERO
+var _ride_yaw := 0.0
+var _saved_layers := Vector2i.ZERO
+var _walk_id := 0
 var actions: PlayerActions
 var _fp_hand: Node3D
 ## Knocked down by a hard landing (lying on the ground, then getting up).
@@ -153,7 +161,7 @@ func _apply_look() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if get_tree().paused or input_locked:
+	if get_tree().paused or (input_locked and not riding):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		add_look(event.relative * _mouse_sens)
@@ -163,7 +171,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+func _process(_delta: float) -> void:
+	if riding:
+		_follow_ride()
+
+
 func _physics_process(delta: float) -> void:
+	if riding:
+		_follow_ride()
+		return
 	_update_focus()
 	if input_locked or get_tree().paused:
 		velocity = Vector3.ZERO
@@ -261,6 +277,98 @@ func _physics_process(delta: float) -> void:
 	camera.rotation.x = -0.35 * _fall_look
 	camera.fov = 72.0 + 10.0 * _fall_look
 	_footsteps(delta, moving, speed)
+
+
+## Gets on a vehicle: from now on you sit at `seat` (in the vehicle's own
+## space) and move with it. You keep looking where you were looking, and
+## the view turns along with the vehicle.
+func ride(vehicle: Node3D, seat: Vector3, eye := STAND_EYE) -> void:
+	if not riding:
+		cancel_climb()
+		if actions:
+			actions.cancel()
+	riding = true
+	head.position.y = eye
+	input_locked = true
+	ride_node = vehicle
+	ride_seat = seat
+	_ride_yaw = vehicle.global_rotation.y
+	velocity = Vector3.ZERO
+	if collision_layer != 0:
+		_saved_layers = Vector2i(collision_layer, collision_mask)
+	collision_layer = 0
+	collision_mask = 0
+	_follow_ride()
+
+
+func end_ride() -> void:
+	if not riding:
+		return
+	riding = false
+	ride_node = null
+	head.position.y = STAND_EYE
+	collision_layer = _saved_layers.x
+	collision_mask = _saved_layers.y
+
+
+## Where your seat is right now, in the world.
+func ride_seat_world() -> Vector3:
+	return ride_node.global_transform * ride_seat if ride_node and is_instance_valid(ride_node) else global_position
+
+
+func _follow_ride() -> void:
+	if ride_node == null or not is_instance_valid(ride_node):
+		end_ride()
+		return
+	global_position = ride_seat_world()
+	var yaw := ride_node.global_rotation.y
+	_yaw += wrapf(yaw - _ride_yaw, -PI, PI)
+	_ride_yaw = yaw
+	_apply_look()
+
+
+## Stops a walk_to() where you are.
+func stop_walk() -> void:
+	_walk_id += 1
+
+
+## Walks you to `to` on your own two feet (footsteps, facing the way you
+## go). Used to walk up to a vehicle before getting on.
+func walk_to(to: Vector3, speed := 2.2) -> void:
+	_walk_id += 1
+	var id := _walk_id
+	var from := global_position
+	var d := to - from
+	var dist := Vector2(d.x, d.z).length()
+	var island := _island()
+	if dist > 0.2:
+		var face := atan2(-d.x, -d.z)
+		var start_yaw := _yaw
+		var target_yaw := _yaw + wrapf(face - _yaw, -PI, PI)
+		var t := 0.0
+		var dur := dist / speed
+		var step := 0.0
+		while t < dur and is_inside_tree():
+			await get_tree().process_frame
+			if id != _walk_id:
+				return
+			var dt := get_process_delta_time()
+			t = minf(dur, t + dt)
+			var k := t / dur
+			var p := from.lerp(to, k)
+			# Keep your feet on the ground over bumps (not below it).
+			if island:
+				p.y = maxf(p.y, island.height_at(p.x, p.z) + 0.05)
+			global_position = p
+			_yaw = lerp_angle(start_yaw, target_yaw, minf(1.0, k * 4.0))
+			_pitch = lerpf(_pitch, 0.0, minf(1.0, dt * 3.0))
+			_apply_look()
+			head.position.y = STAND_EYE + sin(t * speed * 2.2 * PI) * 0.03
+			step += dt * speed
+			if step > 0.75:
+				step = 0.0
+				Sfx.play("step", -12.0, randf_range(0.9, 1.1))
+	head.position.y = STAND_EYE
 
 
 ## Hard landing: you crash to the ground, lie there a moment, then get up.
@@ -588,6 +696,8 @@ func cancel_climb() -> void:
 
 func teleport_to(pos: Vector3) -> void:
 	cancel_climb()
+	end_ride()
+	stop_walk()
 	if actions:
 		actions.cancel()
 	velocity = Vector3.ZERO

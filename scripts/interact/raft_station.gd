@@ -2,12 +2,19 @@ class_name RaftStation
 extends EscapeStation
 ## Escape #4: build a raft on the west beach. Four loads of bamboo (cut in
 ## the bamboo grove with a machete), rope to lash them, a tarp for a sail.
-## Then drag it into the surf and hold on while it clears the breakers.
+## Then push off: you climb aboard and the raft really moves out through
+## the breakers (a bar shows how far). He can still reach you in the
+## shallows; once past the breakers you are free.
 
 var _bundles: Array[Node3D] = []
 var _lashing: Node3D
 var _sail: Node3D
 var _rest := Vector3.ZERO
+var _player: Player
+## Where you kneel on the raft (raft space; +X points out to sea).
+const SEAT := Vector3(-0.2, 0.42, 0.0)
+## How far out the breakers end.
+const BREAKERS := 26.0
 
 
 func setup() -> RaftStation:
@@ -79,27 +86,55 @@ func interact(player: Player) -> void:
 	if not GameState.route_ready(route):
 		try_step(player)
 		return
+	if player.acting:
+		return
 	_rest = position
+	_player = player
 	Sfx.play_3d("splash", global_position, 2.0)
-	GameState.say("You drag it into the surf. The breakers fight you every metre...")
-	start_sequence("Clearing the breakers", GameState.by_difficulty(16.0, 20.0, 26.0), 2.0, 1.6, 4.5, "")
+	GameState.say("You drag it into the surf and climb on. Paddle!")
+	# Climb aboard, then the raft really moves out through the waves.
+	await player.walk_to(global_position - _seaward() * 1.4)
+	player.ride(self, SEAT)
+	var hud := get_tree().get_first_node_in_group("hud")
+	if hud:
+		hud.set_ride(true, "Clearing the breakers")
+	start_sequence("Clearing the breakers", GameState.by_difficulty(16.0, 20.0, 26.0), 2.0, 1.6, 0.0, "")
+
+
+func _seaward() -> Vector3:
+	return Vector3(_rest.x, 0, _rest.z).normalized()
 
 
 func _on_tick(t: float) -> void:
-	# The raft creeps towards the water while you fight the waves.
-	var seaward := -Vector3(position.x, 0, position.z).normalized()
-	position = _rest + seaward * t * 2.0 + Vector3(0, sin(t * 40.0) * 0.04, 0)
+	# Out through the surf: slow at first, rocked by every wave.
+	var time := Time.get_ticks_msec() / 1000.0
+	var out := _seaward()
+	var d := BREAKERS * t * t * (3.0 - 2.0 * t)
+	global_position = Vector3(_rest.x, 0, _rest.z) + out * d + Vector3(0, -0.15 + sin(time * 2.3) * 0.12, 0)
+	rotation.z = sin(time * 1.7) * 0.06
+	rotation.x = sin(time * 2.1 + 1.0) * 0.05
+	var hud := get_tree().get_first_node_in_group("hud")
+	if hud:
+		hud.set_ride_progress(t)
+	if int(time * 1.3) % 3 == 0 and randf() < 0.02:
+		Sfx.play_3d("splash", global_position, -4.0, randf_range(0.9, 1.2))
 
 
 func _on_cancel() -> void:
 	position = _rest
-	GameState.say("You let go. The waves throw the raft back onto the sand.")
+	rotation = Vector3(0, rotation.y, 0)
+	if _player and _player.riding:
+		_player.end_ride()
+	var hud := get_tree().get_first_node_in_group("hud")
+	if hud:
+		hud.set_ride(false)
+	GameState.say("The waves throw the raft back onto the sand.")
 
 
 func _leave_message() -> String:
-	return "You let go of the raft."
+	return "You fell off the raft."
 
 
 func _on_complete() -> void:
-	position = _rest
+	# Past the breakers: the ending carries on from here, still on the raft.
 	GameState.escaped.emit("raft")
