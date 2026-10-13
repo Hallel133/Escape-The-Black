@@ -157,6 +157,12 @@ func _build_all() -> void:
 	_streams["eat"] = _wav(_eat())
 	_streams["hurt"] = _wav(_hurt())
 	_streams["splash"] = _wav(_splash())
+	_streams["flare_pop"] = _wav(_flare_pop())
+	_streams["pour"] = _wav(_pour(), true)
+	_streams["hammer_hit"] = _wav(_hammer_hit())
+	_streams["chop"] = _wav(_chop())
+	_streams["flick"] = _wav(_flick())
+	_streams["zap"] = _wav(_zap())
 
 
 func _wav(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:
@@ -545,4 +551,75 @@ func _splash() -> PackedFloat32Array:
 		var t := float(i) / RATE
 		lp = lerpf(lp, _noise(), 0.35)
 		b[i] = lp * (exp(-t * 3.0) * clampf(t * 20.0, 0.0, 1.0)) * 0.7
+	return b
+
+
+## A flare bursting: a sharp pop and a crackling fizz.
+func _flare_pop() -> PackedFloat32Array:
+	var b := _buf(1.4)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var pop := _noise() * exp(-t * 30.0) * 0.9 + sin(TAU * 90.0 * t) * exp(-t * 18.0) * 0.6
+		lp = lerpf(lp, _noise(), 0.6)
+		var fizz := lp * exp(-t * 2.2) * 0.35 * (0.6 + 0.4 * sin(t * 90.0))
+		b[i] = pop + fizz
+	return b
+
+
+## Liquid glugging out of a can (loops).
+func _pour() -> PackedFloat32Array:
+	var b := _buf(1.0)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		lp = lerpf(lp, _noise(), 0.18)
+		var glug := maxf(0.0, sin(TAU * 5.0 * t)) ** 3
+		var bubble := sin(TAU * (180.0 + 90.0 * glug) * t) * glug * 0.25
+		b[i] = lp * (0.35 + 0.4 * glug) + bubble
+	return b
+
+
+## One hammer blow on wood: a knock and a short metallic ring.
+func _hammer_hit() -> PackedFloat32Array:
+	var b := _buf(0.35)
+	for i in b.size():
+		var t := float(i) / RATE
+		b[i] = (_noise() * 0.6 * exp(-t * 60.0) + sin(TAU * 140.0 * t) * 0.7 * exp(-t * 30.0)
+			+ sin(TAU * 1850.0 * t) * 0.18 * exp(-t * 14.0))
+	return b
+
+
+## A blade biting into a bamboo stalk.
+func _chop() -> PackedFloat32Array:
+	var b := _buf(0.3)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		lp = lerpf(lp, _noise(), 0.7)
+		b[i] = lp * exp(-t * 35.0) * 0.9 + sin(TAU * 420.0 * t) * exp(-t * 40.0) * 0.4
+	return b
+
+
+## A petrol lighter: the wheel scratch, then the soft whoomph of the flame.
+func _flick() -> PackedFloat32Array:
+	var b := _buf(0.6)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var scratch := _noise() * 0.5 * exp(-t * 50.0)
+		lp = lerpf(lp, _noise(), 0.05)
+		var flame := lp * 2.5 * clampf((t - 0.08) * 20.0, 0.0, 1.0) * exp(-(t - 0.08) * 4.0)
+		b[i] = scratch + flame
+	return b
+
+
+## Electricity: a crackling buzz (lightning hitting the mast).
+func _zap() -> PackedFloat32Array:
+	var b := _buf(1.2)
+	for i in b.size():
+		var t := float(i) / RATE
+		var buzz := (1.0 if fmod(t * 120.0, 1.0) < 0.5 else -1.0) * 0.25
+		var crackle := _noise() * (0.6 if _rng.randf() < 0.08 else 0.15)
+		b[i] = (buzz + crackle) * exp(-t * 2.5)
 	return b

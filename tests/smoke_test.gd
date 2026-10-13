@@ -46,6 +46,7 @@ func _run() -> void:
 	var player: Player = main.player
 	var caveman: Caveman = main.caveman
 	main.play_endings = false  # cutscenes are checked on their own at the end
+	PlayerActions.instant = true  # animated actions are timed on their own below
 	GameState.escaped.connect(func(e): _endings.append(e))
 
 	print("World")
@@ -93,7 +94,7 @@ func _run() -> void:
 	Input.action_release("move_forward")
 	await seconds(0.8)
 	var r := Vector2(player.global_position.x, player.global_position.z).length()
-	check(r <= Island.PLAY_RADIUS + 0.5 and island.height_at(player.global_position.x, player.global_position.z) >= -0.65, "the barrier holds, even jumping (r=%.1f, y=%.2f, ground %.2f)" % [r, player.global_position.y, island.height_at(player.global_position.x, player.global_position.z)])
+	check(r <= Island.PLAY_RADIUS + 0.5 and island.height_at(player.global_position.x, player.global_position.z) >= -0.65 and player.is_on_floor(), "the barrier holds, even jumping (r=%.1f, y=%.2f, ground %.2f)" % [r, player.global_position.y, island.height_at(player.global_position.x, player.global_position.z)])
 	player.teleport_to(back_to)
 
 	print("Debug (Konami code)")
@@ -189,7 +190,7 @@ func _run() -> void:
 
 	check(boat == island.boat_station and boat == island.wreck, "the boat you repair is the wreck you washed up in")
 	check(boat.global_position.distance_to(island.wreck_spawn) < 6.0, "the wreck is next to the day 1 start")
-	check(not boat._patch.visible and not boat._nails.visible, "the hull starts holed")
+	check(not boat._patch.visible and boat._nail_groups().all(func(g): return not g.visible), "the hull starts holed")
 	player.teleport_to(island.wreck_spawn)
 	player.set_held("hammer")
 	boat.interact(player)
@@ -197,7 +198,7 @@ func _run() -> void:
 	player.set_held("planks")
 	boat.interact(player)
 	check(player.held == "", "planks are used up")
-	check(boat._patch.visible and not boat._nails.visible, "the patch covers the hole")
+	check(boat._patch.visible and boat._nail_groups().all(func(g): return not g.visible), "the patch covers the hole")
 
 	# Every route, step by step, with its own items.
 	for route: String in GameState.ROUTES:
@@ -230,8 +231,54 @@ func _run() -> void:
 			if st.get("keep", false):
 				check(player.held == st.item, "%s: the %s is kept" % [route, st.item])
 		check(GameState.route_ready(route), "%s: route ready (%d/%d)" % [route, GameState.route_count(route)[0], GameState.route_count(route)[1]])
-	check(boat._nails.visible, "the patch is nailed")
+	check(boat._nail_groups().size() == 3 and boat._nail_groups().all(func(g): return g.visible), "the patch is nailed")
 	check(island.count_items("bamboo") == 0, "the raft used all the bamboo poles")
+
+	print("Animated actions")
+	PlayerActions.instant = false
+	player.teleport_to(island.wreck_spawn)
+	await frames(2)
+	# Hammering: three real blows, a group of nails per blow, counted at the end.
+	GameState.progress.boat_hull = false
+	boat._refresh()
+	player.set_held("hammer")
+	var act_t0 := Time.get_ticks_msec()
+	boat.interact(player)
+	await seconds(0.25)
+	check(player.acting and not GameState.progress.boat_hull, "hammering: it doesn't count straight away")
+	var shown := [0]
+	var seen_partial := false
+	while player.acting and Time.get_ticks_msec() - act_t0 < 6000:
+		await get_tree().process_frame
+		var n := boat._nail_groups().filter(func(g): return g.visible).size()
+		if n > 0 and n < 3:
+			seen_partial = true
+	var took := (Time.get_ticks_msec() - act_t0) / 1000.0
+	check(GameState.progress.boat_hull and player.held == "hammer" and took > 1.5, "hammering takes real time and counts at the end (%.1f s)" % took)
+	check(seen_partial, "each blow drives in another group of nails")
+	# Pouring, cancelled by a catch: nothing counts and you keep the can.
+	GameState.progress.boat_fuel = false
+	player.set_held("fuel")
+	boat.interact(player)
+	await seconds(0.9)
+	check(player.acting and player.hand.rotation.z < -0.5, "pouring: the can is tipped over the motor")
+	player.teleport_to(island.wreck_spawn)
+	await frames(2)
+	check(not player.acting and not GameState.progress.boat_fuel and player.held == "fuel", "caught mid-pour: nothing counts, you keep the can")
+	act_t0 = Time.get_ticks_msec()
+	boat.interact(player)
+	while player.acting and Time.get_ticks_msec() - act_t0 < 6000:
+		await get_tree().process_frame
+	took = (Time.get_ticks_msec() - act_t0) / 1000.0
+	check(GameState.progress.boat_fuel and player.held == "" and took > 2.0, "pouring the fuel takes time, then the tank is full (%.1f s)" % took)
+	check(player.hand.position.distance_to(PlayerActions.HAND_POS) < 0.01, "the hand is back in place afterwards")
+	# Again, to make sure it works more than once.
+	GameState.progress.boat_fuel = false
+	player.set_held("fuel")
+	boat.interact(player)
+	await seconds(4.0)
+	check(GameState.progress.boat_fuel and not player.acting, "and it works again the second time")
+	PlayerActions.instant = true
 
 	var expect := {"boat": "boat", "radio": "radio", "ritual": "aliens", "raft": "raft", "beacon": "beacon"}
 	for route: String in expect:
@@ -323,8 +370,15 @@ func _run() -> void:
 	check(GameState.hunger < GameState.MAX_HUNGER, "hunger drains over time (%.2f)" % GameState.hunger)
 	var food: Food = get_tree().get_nodes_in_group("food")[0]
 	GameState.set_hunger(30.0)
+	PlayerActions.instant = false
+	player.teleport_to(food.global_position + Vector3(1.2, 0.1, 0))
+	await frames(2)
 	food.interact(player)
-	check(GameState.hunger > 30.0, "eating fills the hunger bar (%.1f)" % GameState.hunger)
+	await seconds(0.5)
+	check(player.acting and GameState.hunger <= 30.0, "eating: bite by bite (not counted yet)")
+	await seconds(2.0)
+	PlayerActions.instant = true
+	check(GameState.hunger > 30.0 and not player.acting, "eating fills the hunger bar (%.1f)" % GameState.hunger)
 	main.survival._starve_t = 0.05
 	GameState.set_hunger(0.0)
 	await seconds(0.3)
@@ -431,7 +485,46 @@ func _run() -> void:
 	caveman.global_position = flat + Vector3(26, 0, 0)
 	await seconds(0.3)
 	check(not main.hud.afraid, "at 26 m: calm again")
+
+	print("Flare gun")
+	# On the open beach path, so nothing stands between you and him.
+	caveman.enabled = false
+	var shoot_from := island.ground(0.0, island.north_shore_z + 3.0) + Vector3(0, 0.1, 0)
+	caveman.reset_to(island.ground(0.0, island.north_shore_z + 15.0))
+	caveman._enter(Caveman.State.PATROL)
+	player.teleport_to(shoot_from)
+	await frames(4)
+	var aim := caveman.global_position + Vector3(0, 1.2, 0) - (player.global_position + Vector3(0, Player.STAND_EYE, 0))
+	player.set_look(atan2(-aim.x, -aim.z), atan2(aim.y, Vector2(aim.x, aim.z).length()))
+	player.set_held("flaregun")
+	var shot: FlareShot = player._fire_flare()
+	var hit_count := [0]
+	var hit_what := [null]
+	shot.hit.connect(func(c, _p):
+		hit_count[0] += 1
+		hit_what[0] = c)
+	await frames(2)
+	check(not shot.done and caveman.state != Caveman.State.STUNNED and shot.global_position.distance_to(player.global_position) < 6.0, "the flare is flying through the world (not an instant hit)")
+	t = 0.0
+	while not shot.done and t < 3.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	check(shot.done and t > 0.15, "it takes time to get there (%.2f s)" % t)
+	check(caveman.state == Caveman.State.STUNNED and hit_count[0] == 1, "it hits him and stuns him, once (hit %s at %.1f m)" % [hit_what[0], shot.global_position.distance_to(caveman.global_position)])
+	await frames(10)
+	check(hit_count[0] == 1, "no second hit")
 	caveman.reset_to(island.far_waypoint(player.global_position))
+	player.set_look(0.0, -0.9)
+	player.set_held("flaregun")
+	var miss: FlareShot = player._fire_flare()
+	t = 0.0
+	while not miss.done and t < 3.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	var ground_at := island.height_at(miss.global_position.x, miss.global_position.z)
+	check(miss.done and absf(miss.global_position.y - ground_at) < 0.6, "a miss bursts where it hits the ground")
+	await seconds(1.0)
+	check(is_instance_valid(miss) and miss._light.light_energy > 0.2, "and keeps burning there")
 	caveman.enabled = false
 	print("Faint")
 	var day_was := GameState.day

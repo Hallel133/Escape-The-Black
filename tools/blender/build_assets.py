@@ -58,7 +58,11 @@ def build_props(coll):
     out = p.build_all(coll)
     for name, objs in out:
         common.export_glb(objs if isinstance(objs, list) else [objs], name)
-    return [o for _, objs in out for o in (objs if isinstance(objs, list) else [objs])]
+    flat = []
+    for _, objs in out:
+        for o in (objs if isinstance(objs, list) else [objs]):
+            flat += o if isinstance(o, list) else [o]
+    return flat
 
 
 def build_items(coll):
@@ -69,7 +73,9 @@ def build_items(coll):
     food = it.build_food(coll)
     for name, obj in food:
         common.export_glb([obj], name)
-    return [o for _, o in out + food]
+    hand = it.fp_hand(coll)
+    common.export_glb([hand], "fp_hand")
+    return [o for _, o in out + food] + [hand]
 
 
 def build_buildings(coll):

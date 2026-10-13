@@ -389,7 +389,7 @@ func _process(delta: float) -> void:
 
 	_day.text = "DAY %d / %d" % [GameState.day, GameState.MAX_DAYS]
 	var f := player.focus
-	var prompt := f.get_prompt(player) if f else ""
+	var prompt := f.get_prompt(player) if f and not player.acting else ""
 	if prompt == "" and player.held == "flaregun" and not player.hidden_in:
 		prompt = "Fire flare at him"
 	if prompt != "" and not GameState.touch_mode:

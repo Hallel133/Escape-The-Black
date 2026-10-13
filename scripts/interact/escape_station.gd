@@ -92,17 +92,27 @@ func step_prompt(player: Player) -> String:
 	return (t[0] if player.held == st.item else t[1]) + count
 
 
-## Uses the held item on the route's next step. Returns true if it fit.
+## Uses the held item on the route's next step: the player does it with an
+## animation (see PlayerActions) and the step only counts when that is done.
+## Returns true if the item fits this step (the work has started).
 func try_step(player: Player) -> bool:
 	var st := GameState.next_step(route)
-	if st.is_empty() or st.get("at", "") != "" or player.held != st.item:
+	if st.is_empty() or st.get("at", "") != "" or player.held != st.item or player.acting:
 		return false
+	_do_step(player, st)
+	return true
+
+
+func _do_step(player: Player, st: Dictionary) -> void:
+	var done: bool = await player.actions.run(st.get("act", "place"), action_point(st), func(i: int): on_action_hit(st, i))
+	if not done or player.held != st.item:
+		_refresh()  # cancelled (caught): nothing counts, the item stays in your hand
+		return
 	if not st.get("keep", false):
 		player.consume_item()
 	var value = int(GameState.progress[st.flag]) + 1 if st.get("count", 1) > 1 else true
 	GameState.set_progress(st.flag, value)
 	var t: Array = texts.get(st.flag, ["", "", ""])
-	Sfx.play_3d("fix", global_position, 1.0 if st.get("keep", false) else 0.0)
 	NoiseBus.emit_noise(global_position, st.get("noise", 0.7), "player")
 	GameState.mark_activity(global_position)
 	var msg: String = t[2]
@@ -110,7 +120,21 @@ func try_step(player: Player) -> bool:
 		msg += " (%d/%d)" % [value, st.count]
 	GameState.say(msg)
 	_refresh()
-	return true
+	_on_step_done(st)
+
+
+## Where on this station the player works for a step (world space).
+func action_point(_st: Dictionary) -> Vector3:
+	return global_position + Vector3(0, 0.8, 0)
+
+
+## Called on every blow while hammering or cutting for a step.
+func on_action_hit(_st: Dictionary, _i: int) -> void:
+	pass
+
+
+func _on_step_done(_st: Dictionary) -> void:
+	pass
 
 
 ## Consumes the held item and stores progress.

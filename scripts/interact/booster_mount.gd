@@ -22,11 +22,13 @@ func get_prompt(player: Player) -> String:
 
 
 func interact(player: Player) -> void:
-	if GameState.progress.radio_booster or player.held != "booster":
+	if GameState.progress.radio_booster or player.held != "booster" or player.acting:
+		return
+	# Fit it to the mount and screw it down; it only counts once it's on.
+	if not await player.actions.run("insert", global_position + Vector3(0, 0.5, 0)) or player.held != "booster":
 		return
 	player.consume_item()
 	GameState.set_progress("radio_booster", true)
 	_model.visible = true
-	Sfx.play_3d("fix", global_position)
 	GameState.mark_activity(global_position)
 	GameState.say("Booster installed. The radio should reach someone now.")

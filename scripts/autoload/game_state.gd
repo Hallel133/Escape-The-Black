@@ -54,33 +54,34 @@ const ITEMS := {
 ## The five ways off the island. Each step needs one item at the route's
 ## station (or at `at`, e.g. the booster goes on the antenna tower).
 ## `count` > 1: the same item several times. `keep`: the item is a tool.
+## `act`: the animation the player does for it (see PlayerActions).
 const ROUTES := {
 	"boat": {"name": "BOAT", "steps": [
-		{"flag": "boat_planks", "item": "planks", "label": "planks"},
-		{"flag": "boat_nails", "item": "nails", "label": "nails"},
-		{"flag": "boat_hull", "item": "hammer", "label": "nailed", "keep": true, "noise": 1.4},
-		{"flag": "boat_plug", "item": "sparkplug", "label": "spark plug"},
-		{"flag": "boat_fuel", "item": "fuel", "label": "fuel"},
+		{"flag": "boat_planks", "item": "planks", "label": "planks", "act": "place"},
+		{"flag": "boat_nails", "item": "nails", "label": "nails", "act": "place"},
+		{"flag": "boat_hull", "item": "hammer", "label": "nailed", "keep": true, "noise": 1.4, "act": "hammer"},
+		{"flag": "boat_plug", "item": "sparkplug", "label": "spark plug", "act": "insert"},
+		{"flag": "boat_fuel", "item": "fuel", "label": "fuel", "act": "pour"},
 	]},
 	"radio": {"name": "RADIO", "steps": [
-		{"flag": "radio_battery", "item": "battery", "label": "battery"},
-		{"flag": "radio_wire", "item": "wire", "label": "wire"},
-		{"flag": "radio_fuse", "item": "fuse", "label": "fuse"},
-		{"flag": "radio_booster", "item": "booster", "label": "booster", "at": "tower"},
+		{"flag": "radio_battery", "item": "battery", "label": "battery", "act": "insert"},
+		{"flag": "radio_wire", "item": "wire", "label": "wire", "act": "insert"},
+		{"flag": "radio_fuse", "item": "fuse", "label": "fuse", "act": "insert"},
+		{"flag": "radio_booster", "item": "booster", "label": "booster", "at": "tower", "act": "insert"},
 	]},
 	"ritual": {"name": "RITUAL", "steps": [
-		{"flag": "crystals", "item": "crystal", "label": "crystals", "count": 3},
-		{"flag": "ritual_idol", "item": "idol", "label": "idol"},
+		{"flag": "crystals", "item": "crystal", "label": "crystals", "count": 3, "act": "place"},
+		{"flag": "ritual_idol", "item": "idol", "label": "idol", "act": "place"},
 	]},
 	"raft": {"name": "RAFT", "steps": [
-		{"flag": "raft_bamboo", "item": "bamboo", "label": "bamboo", "count": 4},
-		{"flag": "raft_rope", "item": "rope", "label": "rope"},
-		{"flag": "raft_tarp", "item": "tarp", "label": "sail"},
+		{"flag": "raft_bamboo", "item": "bamboo", "label": "bamboo", "count": 4, "act": "place"},
+		{"flag": "raft_rope", "item": "rope", "label": "rope", "act": "place"},
+		{"flag": "raft_tarp", "item": "tarp", "label": "sail", "act": "place"},
 	]},
 	"beacon": {"name": "LIGHTHOUSE", "steps": [
-		{"flag": "beacon_lens", "item": "lens", "label": "lens"},
-		{"flag": "beacon_oil", "item": "oil", "label": "oil"},
-		{"flag": "beacon_lit", "item": "lighter", "label": "lit", "keep": true, "noise": 0.3},
+		{"flag": "beacon_lens", "item": "lens", "label": "lens", "act": "place"},
+		{"flag": "beacon_oil", "item": "oil", "label": "oil", "act": "pour"},
+		{"flag": "beacon_lit", "item": "lighter", "label": "lit", "keep": true, "noise": 0.3, "act": "light"},
 	]},
 }
 

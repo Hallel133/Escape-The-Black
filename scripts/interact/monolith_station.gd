@@ -73,6 +73,13 @@ func interact(player: Player) -> void:
 	start_sequence("Ritual", GameState.by_difficulty(22.0, 30.0, 38.0), 2.5, 4.0, 9.0, "ritual")
 
 
+func action_point(st: Dictionary) -> Vector3:
+	if st.flag == "crystals":
+		var n: int = mini(GameState.progress.crystals, _slots.size() - 1)
+		return _slots[n].global_position
+	return _idol.global_position + Vector3(0, 0.1, 0)
+
+
 func start_sequence(label: String, duration: float, noise_every: float, loudness: float, radius: float, loop_sound: String) -> void:
 	super.start_sequence(label, duration, noise_every, loudness, radius, loop_sound)
 	_sky_lights(true)

@@ -12,6 +12,7 @@ const KINDS := {
 }
 
 var kind := "banana"
+var eaten := false
 
 
 func setup(k: String) -> Food:
@@ -26,15 +27,21 @@ func setup(k: String) -> Food:
 	return self
 
 
-func get_prompt(_player: Player) -> String:
-	return "Eat %s" % KINDS[kind][0]
+func get_prompt(player: Player) -> String:
+	return "" if player.acting or eaten else "Eat %s" % KINDS[kind][0]
 
 
-func interact(_player: Player) -> void:
+func interact(player: Player) -> void:
+	if player.acting or eaten:
+		return
+	# You pick it up and eat it, bite by bite; it only fills you when it's eaten.
+	if not await player.actions.run("eat", global_position + Vector3(0, 0.2, 0), Callable(), self):
+		visible = true
+		return
+	eaten = true
 	var k: Array = KINDS[kind]
 	GameState.feed(k[1])
 	GameState.heal(k[2])
-	Sfx.play("eat", -4.0, randf_range(0.9, 1.1))
 	NoiseBus.emit_noise(global_position, k[4], "player")
 	GameState.say(k[5])
 	queue_free()

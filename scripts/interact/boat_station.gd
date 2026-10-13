@@ -49,10 +49,38 @@ func start_sequence(label: String, duration: float, noise_every: float, loudness
 	super.start_sequence(label, duration, noise_every, loudness, radius, loop_sound)
 
 
+## Where the hull is holed and where the motor hangs (boat space, bow = +Z).
+const HOLE := Vector3(-0.65, 0.8, 0.2)
+const MOTOR := Vector3(0.0, 1.0, -2.75)
+
+
 ## Hides the patch layers (used by the intro, before anything is fixed).
 func show_layers(on: bool) -> void:
 	_patch.visible = on and GameState.progress.boat_planks
-	_nails.visible = on and GameState.progress.boat_hull
+	_nails.visible = on
+	for g in _nail_groups():
+		g.visible = on and GameState.progress.boat_hull
+
+
+## The nails in three groups: each hammer blow drives one group in.
+func _nail_groups() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for c in _nails.find_children("wreck_nails_*", "MeshInstance3D", true, false):
+		out.append(c)
+	return out
+
+
+func action_point(st: Dictionary) -> Vector3:
+	if st.flag in ["boat_plug", "boat_fuel"]:
+		return global_transform * MOTOR
+	return global_transform * HOLE
+
+
+func on_action_hit(st: Dictionary, i: int) -> void:
+	if st.flag == "boat_hull":
+		var groups := _nail_groups()
+		if i < groups.size():
+			groups[i].visible = true
 
 
 func _refresh() -> void:
@@ -72,8 +100,12 @@ func interact(player: Player) -> void:
 	if not GameState.route_ready(route):
 		try_step(player)
 		return
+	if player.acting:
+		return
+	# Grab the starter cord and pull; the engine then needs time to catch.
+	if not await player.actions.run("pull", global_transform * MOTOR):
+		return
 	GameState.say("Come on... come on...")
-	Sfx.play_3d("motor_pull", global_position, 2.0)
 	start_sequence("Engine starting", GameState.by_difficulty(8.0, 10.0, 12.0), 1.0, 2.2, 5.0, "engine")
 
 

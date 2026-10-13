@@ -432,6 +432,36 @@ def food_meat(coll):
     return join(parts, "food_meat")
 
 
+def fp_hand(coll):
+    """The player's right hand and forearm as seen in first person. The grip
+    is at the origin (items sit on top of the fist); the forearm runs back
+    towards the camera (-Y here, +Z in Godot) and down."""
+    from common import skin_object
+    skin = color_mat("fp_skin", (0.72, 0.53, 0.41), 0.6)
+    sleeve = color_mat("fp_sleeve", (0.16, 0.2, 0.17), 0.9)
+    # Palm and the back of the hand.
+    palm = cube("fp_palm", (0.085, 0.09, 0.035), (0.0, -0.01, -0.03), coll, 0.015)
+    palm.rotation_euler = Euler((0.0, 0.25, 0.0))
+    parts = [set_mat(palm, skin)]
+    # Four fingers curled over the grip, and the thumb along the side.
+    for i in range(4):
+        x = -0.03 + i * 0.02
+        pts = [(x, 0.035, -0.025), (x, 0.06, -0.0), (x, 0.045, 0.022), (x, 0.015, 0.02)]
+        f = tube("fp_finger", pts, [0.0105, 0.0098, 0.009, 0.008], 6, coll, 1.0)
+        parts.append(set_mat(f, skin))
+    thumb = tube("fp_thumb", [(-0.04, -0.03, -0.035), (-0.05, 0.01, -0.005), (-0.035, 0.04, 0.012)], [0.012, 0.011, 0.009], 6, coll, 1.0)
+    parts.append(set_mat(thumb, skin))
+    wrist = tube("fp_wrist", [(0.005, -0.055, -0.04), (0.02, -0.16, -0.08)], [0.03, 0.033], 10, coll, 1.0)
+    parts.append(set_mat(wrist, skin))
+    arm = tube("fp_sleeve", [(0.02, -0.15, -0.078), (0.05, -0.32, -0.14), (0.08, -0.55, -0.22)], [0.045, 0.05, 0.055], 12, coll, 2.0)
+    parts.append(set_mat(arm, sleeve))
+    cuff = torus("fp_cuff", 0.046, 0.008, 16, 5, coll)
+    cuff.rotation_euler = Euler((math.pi / 2 + 0.35, 0, 0))
+    cuff.location = (0.02, -0.15, -0.078)
+    parts.append(set_mat(cuff, sleeve))
+    return join(parts, "fp_hand")
+
+
 def build_all(coll):
     return [(f.__name__, f(coll)) for f in (hammer, planks, fuel, battery, wire, booster, crystal, key, crowbar, flaregun,
                                              nails, sparkplug, fuse, idol, machete, rope, tarp, lens, oil, lighter, bamboo)]

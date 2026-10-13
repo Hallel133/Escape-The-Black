@@ -107,10 +107,18 @@ func interact(player: Player) -> void:
 	if seq_active:
 		return
 	if not GameState.route_ready(route):
-		if try_step(player) and GameState.route_ready(route):
-			_signal_ship()
+		try_step(player)
 		return
 	_signal_ship()
+
+
+func action_point(_st: Dictionary) -> Vector3:
+	return global_position + Vector3(0, 1.3, 0)
+
+
+func _on_step_done(_st: Dictionary) -> void:
+	if GameState.route_ready(route):
+		_signal_ship()
 
 
 func _signal_ship() -> void:

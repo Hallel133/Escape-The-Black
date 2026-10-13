@@ -36,7 +36,7 @@ func _ready() -> void:
 	_hearts_box = Control.new()
 	_hearts_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hearts_box)
-	for i in GameState.MAX_HEALTH / 2:
+	for i in GameState.MAX_HEALTH / 4:
 		var h := TextureRect.new()
 		h.texture = _tex.heart_full
 		h.size = HEART_SIZE

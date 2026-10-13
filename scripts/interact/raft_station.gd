@@ -49,6 +49,15 @@ func setup() -> RaftStation:
 	return self
 
 
+func action_point(st: Dictionary) -> Vector3:
+	if st.flag == "raft_bamboo":
+		var n: int = mini(GameState.progress.raft_bamboo, _bundles.size() - 1)
+		return _bundles[n].global_position + Vector3(0, 0.2, 0)
+	if st.flag == "raft_tarp":
+		return global_position + Vector3(0, 1.4, 0)
+	return global_position + Vector3(0, 0.45, 0)
+
+
 func _refresh() -> void:
 	var n: int = GameState.progress.raft_bamboo
 	for i in _bundles.size():

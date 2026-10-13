@@ -53,6 +53,10 @@ func interact(player: Player) -> void:
 	start_sequence("Rescue arriving in", GameState.by_difficulty(45.0, 60.0, 75.0), 7.0, 1.5, 0.0, "radio")
 
 
+func action_point(_st: Dictionary) -> Vector3:
+	return global_position + Vector3(0, 0.3, 0)
+
+
 func _on_cancel() -> void:
 	GameState.say("The transmission was cut. You have to call again.")
 

@@ -26,18 +26,20 @@ func get_prompt(player: Player) -> String:
 
 
 func interact(player: Player) -> void:
-	if _cooldown > 0.0 or player.held != "machete" or GameState.progress.raft_bamboo >= 4:
+	if _cooldown > 0.0 or player.held != "machete" or GameState.progress.raft_bamboo >= 4 or player.acting:
+		return
+	# Three chops with the machete (leaves fly), then the poles come down.
+	var dir := player.global_position - global_position
+	dir.y = 0
+	var cut_at := global_position + dir.normalized() * 1.1 + Vector3(0, 1.1, 0)
+	if not await player.actions.run("cut", cut_at):
 		return
 	_cooldown = COOLDOWN
 	var island := get_tree().get_first_node_in_group("island") as Island
-	var dir := player.global_position - global_position
-	dir.y = 0
 	var at := global_position + dir.normalized() * 1.9
 	at.y = island.height_at(at.x, at.z) + 0.05
 	island.spawn_pickup("bamboo", at)
-	for i in 3:
-		Sfx.play_3d("twig", global_position, 4.0, randf_range(0.7, 0.9))
-	Sfx.play_3d("fix", global_position, 0.0, 0.7)
+	Sfx.play_3d("twig", global_position, 4.0, 0.7)
 	NoiseBus.emit_noise(global_position, 1.3, "player")
 	GameState.mark_activity(global_position)
-	GameState.say("CHOP. CHOP. CRACK. A bundle of poles falls. Take it to the raft.")
+	GameState.say("CRACK. A bundle of poles falls. Take it to the raft.")

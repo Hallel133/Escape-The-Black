@@ -376,21 +376,24 @@ def boat_wreck(coll):
     realize(patch)
     box_uv(patch, 0.8)
     set_mat(patch, lib_mat("lib_planks_fresh", "planks"))
-    nails = []
+    # Nails in three groups: each hammer blow in the game drives one group in.
+    groups = [[], [], []]
     nail_mat = color_mat("nail", (0.55, 0.55, 0.58), 0.3, 0.9)
+    k = 0
     for (i, j) in holes:
         a = i * per + j
         for corner in (verts[a], verts[a + per + 1]):
             p = lift(corner, 0.11)
             n = cylinder("nail", 0.012, 0.03, 6, coll, tuple(p))
-            nails.append(set_mat(n, nail_mat))
-    nails_obj = join(nails, "wreck_nails")
-    # Beached: rolled onto its side a little (same for all three).
+            groups[k % 3].append(set_mat(n, nail_mat))
+            k += 1
+    nail_objs = [join(g, "wreck_nails_%d" % gi) for gi, g in enumerate(groups)]
+    # Beached: rolled onto its side a little (same for all of them).
     from common import apply_transform
-    for o in (wreck, patch, nails_obj):
+    for o in [wreck, patch] + nail_objs:
         o.rotation_euler = Euler((0, 0.3, 0))
         apply_transform(o)
-    return [wreck, patch, nails_obj]
+    return [wreck, patch, nail_objs]
 
 
 def outboard_motor(coll, mount):

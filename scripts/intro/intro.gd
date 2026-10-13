@@ -26,8 +26,8 @@ var _tweens: Array[Tween] = []
 var _clock := 0.0
 
 ## Where the hull is holed and where the motor hangs (wreck space, bow = +Z).
-const HOLE := Vector3(-0.65, 0.8, 0.2)
-const MOTOR := Vector3(0.0, 0.9, -2.8)
+const HOLE := BoatStation.HOLE
+const MOTOR := BoatStation.MOTOR
 
 
 func setup(game: Node3D) -> void:

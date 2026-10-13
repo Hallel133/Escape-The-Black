@@ -11,6 +11,9 @@ const WALK_SPEED := 3.3
 const CROUCH_SPEED := 1.7
 const SPRINT_SPEED := 5.8
 const STAND_EYE := 1.6
+## Render layer for your own hand and what it holds: the flashlight skips it
+## (it would burn them white at that distance); a soft light of its own does.
+const HAND_LAYER := 1 << 1
 const CROUCH_EYE := 0.95
 const GRAVITY := 18.0
 ## About a 1 m jump.
@@ -50,6 +53,10 @@ var _mouse_sens := 0.0025
 var _last_safe := Vector3.ZERO
 var climbing := false
 var _climb_id := 0
+## Busy with an animated action (pouring, hammering...): you can look, not walk.
+var acting := false
+var actions: PlayerActions
+var _fp_hand: Node3D
 ## Knocked down by a hard landing (lying on the ground, then getting up).
 var knocked_down := false
 var _coyote := 0.0
@@ -91,7 +98,15 @@ func _ready() -> void:
 	# Shadows from the flashlight sell the jungle, but cost too much on phones.
 	flashlight.shadow_enabled = not GameState.touch_mode
 	flashlight.shadow_bias = 0.05
+	flashlight.light_cull_mask = 0xFFFFF & ~HAND_LAYER
 	camera.add_child(flashlight)
+	var hand_light := OmniLight3D.new()
+	hand_light.light_color = Color(1.0, 0.92, 0.8)
+	hand_light.light_energy = 0.55
+	hand_light.omni_range = 1.6
+	hand_light.position = Vector3(0.05, 0.25, 0.1)
+	hand_light.light_cull_mask = HAND_LAYER
+	camera.add_child(hand_light)
 
 	_ray = RayCast3D.new()
 	_ray.target_position = Vector3(0, 0, -REACH)
@@ -100,9 +115,21 @@ func _ready() -> void:
 	camera.add_child(_ray)
 
 	hand = Node3D.new()
-	hand.position = Vector3(0.32, -0.3, -0.55)
-	hand.rotation = Vector3(0.2, -0.4, 0)
+	hand.position = PlayerActions.HAND_POS
+	hand.rotation = PlayerActions.HAND_ROT
 	camera.add_child(hand)
+	# Your own hand, holding whatever you carry.
+	_fp_hand = Assets.instance("fp_hand")
+	if _fp_hand:
+		_fp_hand.scale = Vector3.ONE * 0.85
+		_fp_hand.position = Vector3(0, -0.01, 0)
+		hand.add_child(_fp_hand)
+		_fp_hand.visible = false
+		_to_hand_layer(_fp_hand)
+	actions = PlayerActions.new()
+	actions.name = "Actions"
+	add_child(actions)
+	actions.setup(self)
 
 	if not GameState.touch_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -140,6 +167,13 @@ func _physics_process(delta: float) -> void:
 	_update_focus()
 	if input_locked or get_tree().paused:
 		velocity = Vector3.ZERO
+		return
+	if acting:
+		# Doing something with your hands: stand still (gravity still works).
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y = -0.5 if is_on_floor() else velocity.y - GRAVITY * delta
+		move_and_slide()
 		return
 
 	if Input.is_action_just_pressed("interact"):
@@ -213,7 +247,9 @@ func _physics_process(delta: float) -> void:
 	if deep or outside:
 		global_position = _last_safe
 		velocity = Vector3.ZERO
-	else:
+	elif is_on_floor():
+		# Only remember spots you stood on: a mid-jump spot over the water
+		# would leave you hovering there.
 		_last_safe = global_position
 
 	_eye = lerpf(_eye, CROUCH_EYE if crouching else STAND_EYE, 10.0 * delta)
@@ -345,12 +381,35 @@ func set_flashlight(on: bool) -> void:
 func set_held(id: String) -> void:
 	held = id
 	for c in hand.get_children():
-		c.queue_free()
+		if c != _fp_hand:
+			c.queue_free()
 	if id != "":
 		var m := LowPoly.item_model(id)
+		m.name = "Held"
 		m.scale = Vector3.ONE * 0.6
 		hand.add_child(m)
+		_to_hand_layer(m)
+	show_hand(id != "" or acting)
 	held_changed.emit(held)
+
+
+func _to_hand_layer(root: Node) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).layers = HAND_LAYER
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## The model of the item in your hand (null if empty-handed).
+func held_model() -> Node3D:
+	for c in hand.get_children():
+		if c != _fp_hand and not c.is_queued_for_deletion():
+			return c as Node3D
+	return null
+
+
+func show_hand(on: bool) -> void:
+	if _fp_hand:
+		_fp_hand.visible = on
 
 
 func take_item(p: Pickup) -> void:
@@ -403,37 +462,41 @@ func drop_item() -> void:
 	set_held("")
 
 
-func _fire_flare() -> void:
+## Fires the flare gun: a muzzle flash at the barrel, the hand kicks back,
+## and a real flare flies off along where you are looking (see FlareShot).
+func _fire_flare() -> FlareShot:
 	consume_item()
-	var from := camera.global_position
-	var to := from - camera.global_basis.z * 35.0
-	var q := PhysicsRayQueryParameters3D.create(from, to, GameState.L_WORLD | GameState.L_HERMIT | GameState.L_DOOR)
-	q.exclude = [get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	var end: Vector3 = hit.position if hit else to
-	Sfx.play_3d("flare", from, 2.0)
-	NoiseBus.emit_noise(from, 1.3, "player")
-	_spawn_flare_fx(from, end)
-	if hit and hit.collider is Caveman:
-		(hit.collider as Caveman).stun()
-	else:
-		GameState.say("Missed. The flare fizzles out.")
+	var forward := -camera.global_basis.z
+	var muzzle := camera.global_position + camera.global_basis * Vector3(0.3, -0.22, -0.75)
+	Sfx.play_3d("flare", muzzle, 2.0)
+	NoiseBus.emit_noise(muzzle, 1.3, "player")
+	_muzzle_flash(muzzle)
+	var kick := create_tween()
+	kick.tween_property(hand, "rotation:x", hand.rotation.x + 0.55, 0.06).set_ease(Tween.EASE_OUT)
+	kick.parallel().tween_property(hand, "position:z", hand.position.z + 0.09, 0.06)
+	kick.tween_property(hand, "rotation:x", hand.rotation.x, 0.35).set_trans(Tween.TRANS_SINE)
+	kick.parallel().tween_property(hand, "position:z", hand.position.z, 0.35).set_trans(Tween.TRANS_SINE)
+	# Aim from the eye so the flare goes where the crosshair is.
+	var shot := FlareShot.new()
+	get_parent().add_child(shot)
+	shot.launch(muzzle, (camera.global_position + forward * 35.0) - muzzle, [get_rid()])
+	return shot
 
 
-func _spawn_flare_fx(from: Vector3, to: Vector3) -> void:
+func _muzzle_flash(at: Vector3) -> void:
 	var fx := Node3D.new()
 	get_parent().add_child(fx)
-	fx.global_position = from
-	LowPoly.mesh(fx, LowPoly.sphere(0.08, 5, 3), Color(1.0, 0.3, 0.1), Vector3.ZERO, Vector3.ZERO, 8.0)
+	fx.global_position = at
 	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.35, 0.15)
-	light.light_energy = 4.0
-	light.omni_range = 9.0
+	light.light_color = Color(1.0, 0.55, 0.25)
+	light.light_energy = 9.0
+	light.omni_range = 7.0
 	fx.add_child(light)
-	var tw := fx.create_tween()
-	tw.tween_property(fx, "global_position", to, maxf(0.1, from.distance_to(to) / 45.0))
-	tw.tween_property(light, "light_energy", 0.0, 2.5)
-	tw.tween_callback(fx.queue_free)
+	var flash := LowPoly.mesh(fx, LowPoly.sphere(0.09, 8, 6), Color(1.0, 0.8, 0.45), Vector3.ZERO, Vector3.ZERO, 12.0)
+	var tw := fx.create_tween().set_parallel(true)
+	tw.tween_property(light, "light_energy", 0.0, 0.14)
+	tw.tween_property(flash, "scale", Vector3.ONE * 2.2, 0.1)
+	tw.chain().tween_callback(fx.queue_free)
 
 
 # --- hiding / moving ----------------------------------------------------
@@ -525,6 +588,8 @@ func cancel_climb() -> void:
 
 func teleport_to(pos: Vector3) -> void:
 	cancel_climb()
+	if actions:
+		actions.cancel()
 	velocity = Vector3.ZERO
 	global_position = pos
 	_last_safe = pos
