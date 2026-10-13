@@ -13,15 +13,18 @@ Escape before day 5 ends. Five ways out, each a chain of items (the journal show
 
 You can hold one item at a time. Dropping things, running, doors, cans and twigs all make noise.
 Watch your hearts and your hunger: eat bananas, coconuts, berries... or the meat by his fire.
+A hard landing knocks you down and costs a quarter heart.
 Hide in beds, lockers, barrels and bushes - if he didn't see you get in, he won't find you.
 A flare gun stuns him for a while. Each time he catches you, or you collapse, you lose a day.
 Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live with what it decides.
 
-PC: WASD move, mouse look, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
+PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
 Phone: left side moves, right side looks, buttons on the right."""
 
 var _difficulty_btn: Button
 var _help: Label
+## Full-screen page with the help text (scrolls on small screens).
+var _help_panel: Control
 var _title: Control
 var _t := 0.0
 
@@ -78,18 +81,42 @@ func _ready() -> void:
 
 	_add_button(box, "Play", _on_play)
 	_difficulty_btn = _add_button(box, "", _on_difficulty)
-	_add_button(box, "How to Play", func(): _help.visible = not _help.visible)
+	_add_button(box, "How to Play", func(): _help_panel.visible = true)
 	if not (OS.has_feature("web") or OS.has_feature("mobile")):
 		_add_button(box, "Quit", func(): get_tree().quit())
 	_update_difficulty()
 
+	# How to Play opens over the whole menu, with a Back button, so the
+	# text never pushes the title or the buttons off the screen.
+	_help_panel = ColorRect.new()
+	(_help_panel as ColorRect).color = Color(0.02, 0.02, 0.03, 0.98)
+	_help_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_help_panel.visible = false
+	add_child(_help_panel)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side: String in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 32)
+	for side: String in ["top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 24)
+	_help_panel.add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	margin.add_child(col)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 	_help = Label.new()
 	_help.text = HOW_TO_PLAY
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_help.custom_minimum_size = Vector2(760, 0)
-	_help.add_theme_font_size_override("font_size", 15)
-	_help.visible = false
-	box.add_child(_help)
+	_help.custom_minimum_size = Vector2(minf(860.0, get_viewport_rect().size.x - 80.0), 0)
+	_help.add_theme_font_size_override("font_size", 17)
+	center.add_child(_help)
+	_add_button(col, "Back", func(): _help_panel.visible = false)
 
 
 func _add_button(parent: Control, text: String, cb: Callable) -> Button:

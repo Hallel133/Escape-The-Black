@@ -24,27 +24,37 @@ along each route is and what it needs next.
 
 | Route | Where | Steps |
 |---|---|---|
-| **Boat** | the wreck you washed up in (south beach) | Wooden Planks → Box of Nails → Hammer (kept) → Spark Plug → Fuel Can → pull the cord. The engine takes 10 s, is loud, and you must stay close. |
-| **Radio** | radio shack (east hill) | Car Battery → Copper Wire → Radio Fuse, and a Signal Booster on top of the antenna tower → transmit SOS → survive 60 s until the helicopter comes. |
-| **Ritual** | stone circle (west) | 3 Strange Crystals → Bone Idol in the monolith → begin the ritual (very loud) → stay inside the circle for 30 s while lights in the sky come closer. |
-| **Raft** | west beach | 4 loads of bamboo (cut in the bamboo grove with the Machete, then carry each load over), Rope, Canvas Tarp → push off and hold on for 20 s. |
-| **Lighthouse** | inside the ruined lighthouse (south-west) | Lighthouse Lens → Lamp Oil → light it with the Lighter → keep the flame alive (stay within 14 m) for 50 s until a ship arrives. |
+| **Boat** | the wreck you washed up in (south beach) | Wooden Planks → Box of Nails → Hammer (kept) → Spark Plug → Fuel Can → pull the cord. The engine takes 10 s, is loud, and you must stay close. Then you climb in and motor out to sea. |
+| **Radio** | radio shack (east hill) | Car Battery → Copper Wire → Radio Fuse, and a Signal Booster on top of the antenna tower → transmit SOS → survive 60 s until the helicopter comes. It lands by the shack and you fly out in it. |
+| **Ritual** | stone circle (west) | 3 Strange Crystals → Bone Idol in the monolith → begin the ritual (very loud) → stay inside the circle for 30 s while lights in the sky come closer. The saucer's beam lifts you aboard. |
+| **Raft** | west beach | 4 loads of bamboo (cut in the bamboo grove with the Machete, then carry each load over), Rope, Canvas Tarp → push off: you climb aboard and paddle out through the breakers (a bar shows how far). |
+| **Lighthouse** | inside the ruined lighthouse (south-west) | Lighthouse Lens → Lamp Oil → light it with the Lighter → keep the flame alive (stay within 14 m) for 50 s until a ship arrives and picks you up from the beach. |
 
 Helpers:
 * **Rusty Key**: opens the shed.
 * **Crowbar**: opens the boarded bunker and nailed crates.
-* **Flare Gun**: stuns the caveman for about 20 s. One shot each, and there are two on the island.
+* **Flare Gun**: fires a burning flare that really flies (with a muzzle flash, a trail of sparks and a
+  burst of light where it lands). A hit stuns the caveman for about 20 s. One shot each, and there are
+  two on the island.
 * **Machete**: cuts bamboo. Taking the poles means putting the machete down.
+
+Every action is animated in first person, and the step only counts when the animation finishes:
+you tip the fuel can and pour, swing the hammer three times (each blow drives in more nails), push a
+plug or fuse into place, chop bamboo, strike the lighter, take bites of food, pull the starter cord.
+If he grabs you halfway, the step is not done.
 
 Items are placed at random every run. The key and the crowbar are always somewhere in the open.
 You carry **one** item at a time, unless the Fate Tree gives you a satchel.
 
 ## Health and hunger
 
-Five hearts (half-heart steps) and a hunger bar, top left.
+Five hearts (quarter-heart steps) and a hunger bar, top left. When you are hurt the lost piece of
+the heart drains away and the hearts shake. When he is close, the hearts pulse with your heartbeat,
+faster the closer he gets (it starts under 16 m and stops beyond 21 m, so it does not flicker).
 * Hunger drains over about 10 minutes (faster when you sprint). Below a quarter your stomach growls,
   and he can hear it. At zero you lose half a heart every 15 s. Above 70 % you slowly heal.
-* Falls from more than about 2.5 m hurt.
+* A hard landing (a drop of more than about 2 m) knocks you down for a moment and costs a quarter
+  heart. A fall never kills you: it stops at the last quarter.
 * Eat what grows on the island (it grows back every day): **bananas** by banana plants, **coconuts** under
   palms (loud to crack), **berries** on bushes, and **roasted meat** by his campfire, the most filling,
   right outside his hut.
@@ -69,20 +79,26 @@ Weights live in `FATES` in `scripts/interact/fate_tree.gd`.
 
 ## Intro and endings
 
-A narrated cutscene of about 45 s: the broken boat drifts ashore in a storm, you wake up in the
-wreck, find a flashlight, step onto the beach and look back at the hole in the hull and the dry
-motor: that boat is escape #1. Day 1 starts by the wreck. Any key or tap skips it.
+A narrated cutscene of about 50 s. Your boat, still whole, alone in a storm at sea. Lightning
+strikes the mast: a flash, thunder, sparks; the sail catches fire, the top of the mast topples over
+the side, planks burst out of the hull and she heels over. Holed, she drifts slowly in to the island
+and slams onto the beach. You wake up in the wreck, find a flashlight, step onto the sand and look
+back at the hole in the hull and the dry motor: that boat is escape #1. Any key or tap skips it.
 
-Every ending has its own narrated cutscene (also skippable): the boat motoring away while he roars
-on the beach, a rescue helicopter's searchlight, a flying saucer descending over the stone circle,
-the raft clearing the breakers, a fishing boat answering the lighthouse, the Fate Tree's gold, being
-dragged into the dark, and his campfire when the five days are over.
+Escapes are played out, not just shown. You stay in first person and can look around while the
+vehicle really moves with you in it: the boat motors out past the surf, the raft rides the breakers,
+the helicopter lands by the radio shack and takes off with you in the doorway, the saucer's beam
+lifts you up and carries you away, the fishing boat picks you up from the beach. A small bar shows
+how far you have got. Each ride ends with a short shot from outside, then the victory screen.
+The Fate Tree's escape, being dragged into the dark, and his campfire when the five days are over
+are cutscenes.
 
 ## Controls
 
 | | PC / Web | Phone / tablet |
 |---|---|---|
 | Move | WASD / arrows | left side: virtual joystick |
+| Jump | Space | JUMP |
 | Look | mouse (click to capture) | drag on the right side |
 | Use / interact / eat / fire flare | E or left click | USE |
 | Drop item (noisy!) | G / Q | DROP |
@@ -118,19 +134,23 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
 ## Tests
 
 ```bash
-# Headless smoke test: world, forest, items, intro skip, dock, Konami/debug, caveman AI,
-# catch → next day, god mode, tower ladder climb, all 5 escape routes step by step,
-# all 7 fates, satchel, hunger/eating/starving/falls/fainting, narration files, every ending cutscene.
+# Headless smoke test: world, forest, items, intro skip, island barrier (no dock), jumping,
+# hard landings, solid roofs, fear heartbeat, flare flight, animated actions, Konami/debug,
+# caveman AI, catch → next day, god mode, tower ladder climb, all 5 escape routes step by step,
+# all 7 fates, satchel, hunger/eating/starving/falls/fainting, narration files, riding every
+# escape vehicle (you stay in the seat while it moves), every ending cutscene.
 godot --headless --path . --import
 godot --headless --path . res://tests/smoke_test.tscn
 
 # Pictures (need a display / GPU, or xvfb-run)
 godot --path . res://tests/screenshots.tscn -- /tmp/shots [touch] [only=01,15]   # fixed viewpoints
-godot --path . res://tests/intro_shots.tscn -- /tmp/intro                      # frames from the intro
+godot --path . res://tests/intro_shots.tscn -- /tmp/intro [seconds ...]      # frames from the intro
+godot --path . res://tests/action_shots.tscn -- /tmp/actions                  # hammering, pouring, the flare
 godot --path . res://tests/ending_shots.tscn -- /tmp/endings [boat radio ...]  # frames from the endings
 godot --path . res://tests/menu_shot.tscn -- /tmp/menu.png                     # the main menu
 godot --path . res://tests/gallery.tscn -- /tmp/gallery [caveman]              # models + caveman animations
 godot --path . res://tests/model_views.tscn -- /tmp/views ufo,helicopter       # any model from 5 sides
+# On a slow (software) renderer add --fixed-fps 30 so frames land on the same moments.
 ```
 
 ## Project layout
@@ -149,7 +169,9 @@ scripts/world/
   forest.gd                   jungle scattering (MultiMesh chunks + trunk colliders)
   campfire.gd                 animated campfire (flame shader, sparks, smoke, light, crackle)
   lowpoly.gd                  helpers for code-built geometry (walls, colliders)
-scripts/player/               first-person controller, ladder climbing, touch controls, survival (hunger/health)
+scripts/player/               first-person controller (jump, falls, riding vehicles), ladder climbing,
+                              actions.gd (animated hand actions), touch controls, survival (hunger/health)
+scripts/fx/flare.gd           the flare gun's projectile
 scripts/enemy/caveman.gd      caveman AI state machine + animations
 scripts/interact/             pickups, food, doors, crates, hiding spots, traps, ladder, bamboo,
                               the five escape stations, the Fate Tree
