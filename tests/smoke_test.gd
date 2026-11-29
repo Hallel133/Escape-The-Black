@@ -613,6 +613,51 @@ func _run() -> void:
 		await frames(2)
 
 
+	print("Nightmare")
+	await _nightmare(island, player, caveman)
+
+
+func _nightmare(island: Island, player: Player, caveman: Caveman) -> void:
+	var stun_normal := GameState.by_difficulty(25.0, 20.0, 14.0, 7.0)
+	GameState.difficulty = GameState.Difficulty.NIGHTMARE
+	check(GameState.nightmare() and GameState.DIFFICULTY_NAMES[GameState.difficulty] == "NIGHTMARE", "NIGHTMARE is the fourth difficulty")
+	caveman.state = Caveman.State.CHASE
+	var chase := caveman._speed()
+	caveman.state = Caveman.State.PATROL
+	check(chase > 6.0, "he runs faster (%.1f m/s)" % chase)
+	check(GameState.by_difficulty(25.0, 20.0, 14.0, 7.0) < stun_normal * 0.5, "a flare stuns him for less than half as long")
+	check(GameState.by_difficulty(1.0, 1.0, 1.0) == 1.0 and GameState.by_difficulty(1.0, 2.0, 3.0) == 3.0, "values without a nightmare setting fall back to Hard")
+	main.apply_darkness()
+	var lit := 0
+	for l: Light3D in get_tree().get_nodes_in_group("world_light"):
+		if l.visible:
+			lit += 1
+	check(get_tree().get_nodes_in_group("world_light").size() > 0 and lit == 0, "every lamp and fire light is out")
+	check(main.moon.light_energy == 0.0 and not main._moon_disc.visible, "no moon")
+	# The battery drains while the light is on, browns out, then dies.
+	player.input_locked = false
+	caveman.enabled = false
+	player.teleport_to(island.player_spawn)
+	player.set_flashlight(true)
+	player.battery = 0.15
+	await frames(3)
+	check(player.flashlight.light_energy < Player.FLASH_ENERGY, "low batteries: the beam browns out")
+	player.battery = 0.001
+	await seconds(0.5)
+	check(player.battery == 0.0 and not player.flashlight_on, "flat batteries: the flashlight dies")
+	player.set_flashlight(true)
+	check(not player.flashlight_on, "a dead flashlight won't switch on")
+	# Fresh batteries bring it back.
+	player.set_held("cells")
+	await player.change_batteries()
+	check(player.battery == 1.0 and player.flashlight_on and player.held == "", "new batteries: the light is back and the Batteries are used up")
+	island.spawn_cells(GameState.run_seed + 99)
+	check(get_tree().get_nodes_in_group("daily_cells").size() == Island.CELLS_PER_DAY, "fresh batteries turn up each day (%d)" % get_tree().get_nodes_in_group("daily_cells").size())
+	GameState.difficulty = GameState.Difficulty.NORMAL
+	main.apply_darkness()
+	check(main._moon_disc.visible and player.flashlight.light_energy > 0.0, "back on Normal the moon is up again")
+
+
 func _key(code: int) -> void:
 	for pressed in [true, false]:
 		var ev := InputEventKey.new()

@@ -16,6 +16,7 @@ Watch your hearts and your hunger: eat bananas, coconuts, berries... or the meat
 A hard landing knocks you down and costs a quarter heart.
 Hide in beds, lockers, barrels and bushes - if he didn't see you get in, he won't find you.
 A flare gun stuns him for a while. Each time he catches you, or you collapse, you lose a day.
+NIGHTMARE: total darkness. Your flashlight is the only light and its batteries run out - find more (E to change them).
 Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live with what it decides.
 
 PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
@@ -132,10 +133,14 @@ func _add_button(parent: Control, text: String, cb: Callable) -> Button:
 
 func _update_difficulty() -> void:
 	_difficulty_btn.text = "Difficulty: %s" % GameState.DIFFICULTY_NAMES[GameState.difficulty]
+	var red := GameState.nightmare()
+	_difficulty_btn.add_theme_color_override("font_color", Color(0.95, 0.12, 0.1) if red else Color(0.9, 0.9, 0.9))
+	_difficulty_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.25, 0.2) if red else Color(1, 1, 1))
+	_difficulty_btn.tooltip_text = "Pitch black. Your flashlight is the only light, and it eats batteries.\nHe is faster, and a flare barely slows him." if red else ""
 
 
 func _on_difficulty() -> void:
-	GameState.difficulty = (GameState.difficulty + 1) % 3
+	GameState.difficulty = (GameState.difficulty + 1) % GameState.DIFFICULTY_NAMES.size()
 	_update_difficulty()
 
 

@@ -67,7 +67,7 @@ func _row(shot: String, names: Array, spacing: float, cam_pos: Vector3, look: Ve
 
 func _caveman() -> void:
 	await _clear()
-	var anims := ["idle", "walk", "run", "search", "stunned", "attack"]
+	var anims := ["idle", "walk", "run", "search", "stunned", "attack", "sniff", "roar", "lunge", "grab"]
 	var players: Array = []
 	for i in anims.size():
 		var c := Assets.instance("caveman")
@@ -77,14 +77,14 @@ func _caveman() -> void:
 		var ap := c.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		print("animations: ", ap.get_animation_list())
 		players.append(ap)
-	for frac in [0.0, 0.25, 0.5]:
+	for frac in [0.0, 0.25, 0.5, 0.75]:
 		for i in anims.size():
 			var ap: AnimationPlayer = players[i]
 			ap.play(anims[i])
 			ap.seek(ap.current_animation_length * frac, true)
 			ap.pause()
-		cam.position = Vector3(4, 1.4, 4.2)
-		cam.look_at(Vector3(4, 1.0, 0))
+		cam.position = Vector3(7.2, 1.6, 7.0)
+		cam.look_at(Vector3(7.2, 1.0, 0))
 		await _save("caveman_front_%d" % int(frac * 100))
 	cam.position = Vector3(-2.5, 1.3, 1.5)
 	cam.look_at(Vector3(4, 1.0, 0))

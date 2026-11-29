@@ -14,13 +14,19 @@ from PIL import Image, ImageDraw, ImageFilter
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "textures")
 SIZE = 512
+## Ground, walls and wood are made at this size (the Forward+ build shows
+## the extra detail); foliage atlases stay at SIZE.
+HI = 1024
+HI_JOBS = {"grass", "sand", "rock", "bark", "planks", "stone_wall", "concrete", "rust_metal",
+           "brick_wet", "sewer_concrete", "grate", "pipe_rust", "tile_dirty", "blood_planks", "blood_stone"}
 
 
 # --- noise helpers -----------------------------------------------------------
 
-def fbm(seed, size=SIZE, beta=2.2, ax=1.0, ay=1.0, low_cut=0.0):
+def fbm(seed, size=None, beta=2.2, ax=1.0, ay=1.0, low_cut=0.0):
     """Tileable fractal noise in [0, 1] made by filtering white noise in the
     frequency domain (power ~ 1/f^beta). ax/ay stretch it (bark streaks)."""
+    size = size or SIZE
     rng = np.random.default_rng(seed)
     f = np.fft.fft2(rng.standard_normal((size, size)))
     fy = np.fft.fftfreq(size)[:, None] * ay
@@ -220,21 +226,22 @@ def thatch():
 
 
 def stone_wall():
+    k = SIZE / 512
     rng = np.random.default_rng(80)
     img = Image.new("L", (SIZE, SIZE), 0)
     d = ImageDraw.Draw(img)
     rows = 6
     rh = SIZE / rows
     for r in range(rows):
-        x = -rng.uniform(0, 80)
+        x = -rng.uniform(0, 80) * k
         while x < SIZE:
-            w = rng.uniform(60, 130)
+            w = rng.uniform(60, 130) * k
             v = int(rng.uniform(150, 255))
-            box = [x + 3, r * rh + 3, x + w - 3, (r + 1) * rh - 3]
+            box = [x + 3 * k, r * rh + 3 * k, x + w - 3 * k, (r + 1) * rh - 3 * k]
             for ox in (-SIZE, 0, SIZE):
-                d.rounded_rectangle([box[0] + ox, box[1], box[2] + ox, box[3]], radius=10, fill=v)
+                d.rounded_rectangle([box[0] + ox, box[1], box[2] + ox, box[3]], radius=10 * k, fill=v)
             x += w
-    blocks = np.asarray(img.filter(ImageFilter.GaussianBlur(2))) / 255.0
+    blocks = np.asarray(img.filter(ImageFilter.GaussianBlur(2 * k))) / 255.0
     noise = fbm(81, beta=1.6)
     h = blocks * 0.75 + noise * 0.25
     rgb = colorize(noise, [(0.0, (0.22, 0.21, 0.2)), (1.0, (0.5, 0.48, 0.45))]) * (0.35 + 0.65 * blocks[..., None])
@@ -526,22 +533,178 @@ def skin_detail():
     save_normal("skin", h, 4.0)
 
 
+# --- the sewer ------------------------------------------------------------------
+
+def _bricks(seed, rows=12, cols=6, mortar=0.06):
+    """Running-bond brick heights (1 = brick face, 0 = mortar) plus a per-brick
+    random tone, tileable."""
+    yy = np.arange(SIZE)[:, None] / SIZE * rows
+    xx = np.arange(SIZE)[None, :] / SIZE * cols
+    row = np.floor(yy)
+    xs = xx + (row % 2) * 0.5
+    col = np.floor(xs) % cols
+    fy = yy % 1.0
+    fx = xs % 1.0
+    edge = np.minimum(np.minimum(fy, 1 - fy) / (mortar * 2), np.minimum(fx, 1 - fx) / mortar)
+    face = np.clip(edge, 0, 1) ** 0.6
+    rng = np.random.default_rng(seed)
+    tones = rng.uniform(0.7, 1.15, (rows, cols))
+    tone = tones[row.astype(int) % rows, col.astype(int)]
+    return face, tone
+
+
+def brick_wet():
+    """Old sewer brick: dark red-brown, mortar eaten away, green slime
+    running down from the joints, wet black grime."""
+    face, tone = _bricks(300)
+    pits = fbm(301, beta=1.1)
+    big = fbm(302, beta=2.5)
+    h = face * (0.75 + pits * 0.25)
+    rgb = colorize(big * 0.6 + pits * 0.4, [(0.0, (0.2, 0.09, 0.06)), (0.5, (0.33, 0.16, 0.1)), (1.0, (0.42, 0.24, 0.16))]) * tone[..., None]
+    mortar = colorize(pits, [(0.0, (0.12, 0.12, 0.1)), (1.0, (0.3, 0.29, 0.25))])
+    rgb = lerp(mortar, rgb, face[..., None])
+    # Slime: vertical streaks.
+    streak = fbm(303, beta=2.0, ax=1.0, ay=0.06)
+    slime = np.clip((streak - 0.55) * 3.0, 0, 1) * np.clip((big - 0.3) * 2, 0, 1)
+    rgb = lerp(rgb, np.array([0.1, 0.16, 0.05]), slime[..., None] * 0.75)
+    grime = np.clip((fbm(304, beta=2.8) - 0.45) * 2, 0, 1)
+    rgb *= 1 - grime[..., None] * 0.55
+    save_rgb("brick_wet", rgb)
+    save_normal("brick_wet", h, 5.0)
+
+
+def sewer_concrete():
+    """Stained sewer concrete: water lines, black mould, green algae low down."""
+    n = fbm(310, beta=2.3)
+    fine = fbm(311, beta=0.9)
+    rgb = colorize(n * 0.6 + fine * 0.4, [(0.0, (0.2, 0.21, 0.19)), (1.0, (0.4, 0.4, 0.36))])
+    mould = np.clip((fbm(312, beta=2.6) - 0.5) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.04, 0.05, 0.03]), mould[..., None] * 0.7)
+    algae = np.clip((fbm(313, beta=1.8) - 0.45) * 2.5, 0, 1)
+    rgb = lerp(rgb, np.array([0.12, 0.2, 0.06]), algae[..., None] * 0.5)
+    yy = np.arange(SIZE)[:, None] / SIZE
+    lines = (np.abs(np.sin((yy * 5 + n * 0.3) * math.pi)) > 0.97).astype(float)
+    rgb *= 1 - lines[..., None] * 0.35
+    save_rgb("sewer_concrete", rgb)
+    save_normal("sewer_concrete", fine * 0.5 + n * 0.3 + mould * 0.2, 2.5)
+
+
+def grate():
+    """Square-mesh steel walkway grating with holes (alpha), rusty."""
+    cells = 8
+    yy = np.arange(SIZE)[:, None] / SIZE * cells
+    xx = np.arange(SIZE)[None, :] / SIZE * cells
+    bar = 0.16
+    on = ((xx % 1.0) < bar) | ((yy % 1.0) < bar)
+    rust = np.clip((fbm(320, beta=2.0) - 0.35) * 2, 0, 1)
+    rgb = lerp(colorize(fbm(321, beta=1.2), [(0.0, (0.2, 0.2, 0.2)), (1.0, (0.38, 0.37, 0.35))]),
+               colorize(fbm(322, beta=1.0), [(0.0, (0.22, 0.09, 0.04)), (1.0, (0.45, 0.22, 0.1))]), rust[..., None])
+    alpha = on.astype(float)
+    img = Image.fromarray(np.dstack([(np.clip(rgb, 0, 1) * 255), alpha[..., None] * 255]).astype(np.uint8), "RGBA")
+    img.save(os.path.join(OUT, "grate.png"), optimize=True)
+    save_normal("grate", np.clip(alpha * 0.8 + rust * 0.2, 0, 1), 3.0)
+
+
+def pipe_rust():
+    """Heavily rusted pipe metal: flaking, streaks running round it."""
+    n = fbm(330, beta=2.0)
+    flakes = np.clip((ridged(331, beta=1.4) - 0.6) * 3, 0, 1)
+    streak = fbm(332, beta=2.0, ax=0.08, ay=1.0)
+    rgb = colorize(n * 0.5 + streak * 0.5, [(0.0, (0.12, 0.06, 0.03)), (0.5, (0.3, 0.14, 0.06)), (1.0, (0.45, 0.24, 0.11))])
+    rgb = lerp(rgb, np.array([0.25, 0.25, 0.24]), flakes[..., None] * 0.4)
+    save_rgb("pipe_rust", rgb)
+    save_normal("pipe_rust", n * 0.5 + flakes * 0.5, 3.0)
+
+
+def tile_dirty():
+    """Small white wall tiles, cracked and filthy (the bunker latrine)."""
+    rows = 10
+    yy = np.arange(SIZE)[:, None] / SIZE * rows
+    xx = np.arange(SIZE)[None, :] / SIZE * rows
+    fx, fy = xx % 1.0, yy % 1.0
+    face = np.clip(np.minimum(np.minimum(fx, 1 - fx), np.minimum(fy, 1 - fy)) / 0.05, 0, 1)
+    dirt = np.clip((fbm(340, beta=2.4) - 0.35) * 1.6, 0, 1)
+    rgb = lerp(np.array([0.2, 0.19, 0.16]), np.array([0.72, 0.72, 0.66]), face[..., None])
+    rgb = lerp(rgb, np.array([0.28, 0.22, 0.12]), dirt[..., None] * 0.75)
+    cracks = ridged(341, beta=1.8) ** 14
+    rgb *= 1 - cracks[..., None] * 0.6
+    save_rgb("tile_dirty", rgb)
+    save_normal("tile_dirty", face * 0.8 - cracks * 0.3, 3.0)
+
+
+# --- nightmare ----------------------------------------------------------------
+
+def _blood_mask(seed, amount=0.5):
+    """Dried blood: splashes and drips (1 = blood)."""
+    blobs = np.clip((fbm(seed, beta=2.6) - (1.0 - amount * 0.6)) * 5, 0, 1)
+    drips = np.clip((fbm(seed + 1, beta=2.0, ax=1.0, ay=0.05) - 0.62) * 4, 0, 1) * np.clip(fbm(seed + 2, beta=2.6) * 2 - 0.6, 0, 1)
+    return np.clip(blobs + drips, 0, 1)
+
+
+def _blood_over(rgb, mask, seed):
+    shade_ = fbm(seed, beta=1.2)
+    blood = colorize(shade_, [(0.0, (0.12, 0.01, 0.01)), (0.6, (0.26, 0.02, 0.02)), (1.0, (0.36, 0.05, 0.03))])
+    return lerp(rgb, blood, mask[..., None] * 0.92)
+
+
+def blood_planks():
+    planks()
+    rgb = np.asarray(Image.open(os.path.join(OUT, "planks.png"))).astype(np.float32) / 255.0
+    save_rgb("blood_planks", _blood_over(rgb, _blood_mask(350, 0.6), 352))
+
+
+def blood_stone():
+    stone_wall()
+    rgb = np.asarray(Image.open(os.path.join(OUT, "stone_wall.png"))).astype(np.float32) / 255.0
+    save_rgb("blood_stone", _blood_over(rgb, _blood_mask(360, 0.55), 362))
+
+
+def blood_smear():
+    """A handprint-and-smear splatter with alpha, to slap on walls."""
+    n = 512
+    img = Image.new("L", (n, n), 0)
+    d = ImageDraw.Draw(img)
+    rng = np.random.default_rng(370)
+    for i in range(40):
+        x, y = rng.uniform(80, 430), rng.uniform(60, 300)
+        r = rng.uniform(6, 40)
+        d.ellipse([x - r, y - r * 0.8, x + r, y + r * 0.8], fill=255)
+    for i in range(14):
+        x = rng.uniform(100, 410)
+        y0 = rng.uniform(150, 280)
+        d.line([x, y0, x + rng.uniform(-6, 6), y0 + rng.uniform(80, 200)], fill=255, width=int(rng.uniform(3, 9)))
+    mask = np.asarray(img.filter(ImageFilter.GaussianBlur(3))) / 255.0
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    edge = np.clip(1.0 - np.maximum(np.abs(xx - 0.5), np.abs(yy - 0.5)) * 2.2, 0, 1)
+    mask = np.clip((mask - 0.25) * 2.5, 0, 1) * np.clip(edge * 3, 0, 1)
+    shade_ = fbm(371, size=n, beta=1.2)
+    rgb = colorize(shade_, [(0.0, (0.15, 0.0, 0.0)), (1.0, (0.4, 0.03, 0.02))])
+    img = Image.fromarray(np.dstack([rgb * 255, mask[..., None] * 230]).astype(np.uint8), "RGBA")
+    img.save(os.path.join(OUT, "blood_smear.png"), optimize=True)
+
+
+def _run(job):
+    global SIZE
+    SIZE = HI if job.__name__ in HI_JOBS else 512
+    job()
+    SIZE = 512
+    print("texture:", job.__name__, SIZE if job.__name__ not in HI_JOBS else HI)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     jobs = [grass, forest_floor, sand, rock, bark, palm_bark, planks, thatch, stone_wall,
             concrete, rust_metal, skin, fur, hair, bone, grass_blades, banana_leaf, bamboo, moss,
-            sail, vines, charred, embers, flame_noise, rope]
+            sail, vines, charred, embers, flame_noise, rope, brick_wet, sewer_concrete, grate,
+            pipe_rust, tile_dirty, blood_planks, blood_stone, blood_smear]
     # `make_textures.py rope bark` rebuilds only those.
     only = sys.argv[1:]
-    if only:
-        for job in jobs:
-            if job.__name__ in only:
-                job()
-                print("texture:", job.__name__)
-        return 0
     for job in jobs:
-        job()
-        print("texture:", job.__name__)
+        if only and job.__name__ not in only:
+            continue
+        _run(job)
+    if only:
+        return 0
     leaves("leaves", 160, [(40, 70, 25), (55, 85, 30), (30, 55, 20), (70, 90, 35)])
     leaves("bush_leaves", 161, [(30, 52, 22), (45, 70, 28), (25, 45, 18)], count=90)
     frond("palm_frond", 170, (60, 95, 35), 30)

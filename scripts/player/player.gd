@@ -33,6 +33,12 @@ var crouching := false
 var sprinting := false
 var stamina := 1.0
 var flashlight_on := true
+## NIGHTMARE: the flashlight's batteries (1 = fresh, 0 = dead). They only
+## drain in NIGHTMARE, while the light is on; Batteries (an item) refill them.
+var battery := 1.0
+const BATTERY_LIFE := 180.0
+const FLASH_ENERGY := 3.2
+var _flicker_t := 0.0
 var input_locked := false
 ## Movement vector from the on-screen joystick (x = right, y = back).
 var touch_move := Vector2.ZERO
@@ -67,6 +73,11 @@ var actions: PlayerActions
 ## Knocked down by a hard landing (lying on the ground, then getting up).
 var knocked_down := false
 var _coyote := 0.0
+## Field of view (the jumpscare pulls it in); the fall widens it from here.
+var view_fov := 72.0
+## 0..1: how much the walk bob and sway apply (eases in and out).
+var _bob := 0.0
+var _breath_t := 0.0
 var _land_dip := 0.0
 var _fall_look := 0.0
 
@@ -162,9 +173,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if riding:
 		_follow_ride()
+	_battery(delta)
 
 
 func _physics_process(delta: float) -> void:
@@ -261,12 +273,22 @@ func _physics_process(delta: float) -> void:
 
 	_eye = lerpf(_eye, CROUCH_EYE if crouching else STAND_EYE, 10.0 * delta)
 	_land_dip = lerpf(_land_dip, 0.0, 9.0 * delta)
-	head.position.y = _eye - _land_dip + (sin(_step_t * TAU) * 0.035 if moving and is_on_floor() else 0.0)
+	# Walking: the head dips with every step and sways side to side once a
+	# stride, more when running; standing still you just breathe.
+	_bob = lerpf(_bob, 1.0 if moving and is_on_floor() else 0.0, 8.0 * delta)
+	_breath_t += delta
+	var stride_amp := clampf(speed / WALK_SPEED, 0.6, 1.8)
+	var dip := -absf(sin(_step_t * PI)) * 0.05 * stride_amp + 0.025 * stride_amp
+	var sway := sin(_step_t * PI) * 0.022 * stride_amp
+	var breath := sin(_breath_t * 1.7) * 0.006
+	head.position.y = _eye - _land_dip + dip * _bob + breath * (1.0 - _bob)
+	head.position.x = sway * _bob
+	camera.rotation.z = -sway * 0.35 * _bob
 	# Falling: the view tips down towards the ground and widens a little.
 	var falling := not is_on_floor() and velocity.y < -6.5
 	_fall_look = lerpf(_fall_look, 1.0 if falling else 0.0, (4.0 if falling else 8.0) * delta)
 	camera.rotation.x = -0.35 * _fall_look
-	camera.fov = 72.0 + 10.0 * _fall_look
+	camera.fov = view_fov + 10.0 * _fall_look
 	_footsteps(delta, moving, speed)
 
 
@@ -467,9 +489,54 @@ func _use() -> void:
 		focus.interact(self)
 	elif held == "flaregun":
 		_fire_flare()
+	elif held == "cells":
+		change_batteries()
+
+
+## Swaps fresh batteries into the flashlight (the Batteries item is used up).
+func change_batteries() -> void:
+	if acting or held != "cells":
+		return
+	var at := camera.global_transform * Vector3(0.1, -0.25, -0.6)
+	if not await actions.run("insert", at):
+		return
+	battery = 1.0
+	set_held("")
+	Sfx.play("click", -4.0, 1.2)
+	set_flashlight(true)
+	GameState.say("Fresh batteries. The beam steadies.")
+
+
+## NIGHTMARE: the batteries drain; near the end the beam browns out and
+## stutters, then dies.
+func _battery(delta: float) -> void:
+	if not GameState.nightmare():
+		flashlight.light_energy = FLASH_ENERGY
+		return
+	if flashlight_on and not hidden_in and not input_locked:
+		battery = maxf(0.0, battery - delta / BATTERY_LIFE)
+	if battery <= 0.0 and flashlight_on:
+		set_flashlight(false)
+		GameState.say("The flashlight sputters and dies.")
+		return
+	var e := FLASH_ENERGY
+	if battery < 0.2:
+		e *= 0.35 + 0.65 * battery / 0.2
+		_flicker_t -= delta
+		if _flicker_t <= 0.0:
+			_flicker_t = randf_range(0.04, 0.6 * battery / 0.2 + 0.05)
+			if randf() < 0.35:
+				e *= randf_range(0.0, 0.3)
+		elif randf() < 0.02:
+			e *= 0.2
+	flashlight.light_energy = e
 
 
 func set_flashlight(on: bool) -> void:
+	if on and GameState.nightmare() and battery <= 0.0:
+		GameState.say("Click. Nothing. The batteries are dead - find new ones.")
+		Sfx.play("click", -6.0, 0.7)
+		on = false
 	flashlight_on = on
 	flashlight.visible = on
 	Sfx.play("pickup", -12.0, 1.6)

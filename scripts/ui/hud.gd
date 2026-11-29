@@ -6,13 +6,56 @@ extends CanvasLayer
 signal restart_requested
 signal menu_requested
 
+## The lens over everything: a vignette (red when he is close), film grain,
+## a touch of colour fringing at the edges, and "shock" - the picture tearing
+## into static and doubled colours (the jumpscare, a hard landing).
 const VIGNETTE_SHADER := """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform float intensity = 0.4;
+uniform vec4 tint : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float grain = 0.045;
+uniform float fringe = 0.0018;
+uniform float shock = 0.0;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	float d = distance(UV, vec2(0.5));
+	// Torn scanlines while in shock.
+	float line = floor(uv.y * 90.0);
+	float tear = (hash(vec2(line, floor(TIME * 24.0))) - 0.5) * 0.06 * shock * step(0.55, hash(vec2(line * 1.7, floor(TIME * 12.0))));
+	uv.x += tear;
+	float ab = fringe * (0.4 + d * 2.0) + shock * 0.011;
+	vec3 col;
+	col.r = texture(screen_tex, uv + vec2(ab, 0.0)).r;
+	col.g = texture(screen_tex, uv).g;
+	col.b = texture(screen_tex, uv - vec2(ab, 0.0)).b;
+	float n = hash(uv * vec2(1931.0, 977.0) + fract(TIME * 7.13));
+	col += (n - 0.5) * (grain + shock * 0.22);
+	col = mix(col, vec3(0.5, 0.0, 0.0) * n, shock * 0.25);
+	col = mix(col, tint.rgb, smoothstep(0.3, 0.8, d) * intensity);
+	COLOR = vec4(col, 1.0);
+}
+"""
+
+## Compatibility renderer (web, phones): the same vignette, grain and shock
+## as an overlay, without reading the screen back.
+const VIGNETTE_SHADER_LITE := """
 shader_type canvas_item;
 uniform float intensity = 0.4;
 uniform vec4 tint : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float grain = 0.045;
+uniform float fringe = 0.0;
+uniform float shock = 0.0;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	float d = distance(UV, vec2(0.5));
-	COLOR = vec4(tint.rgb, smoothstep(0.3, 0.8, d) * intensity);
+	float n = hash(UV * vec2(1931.0, 977.0) + fract(TIME * 7.13));
+	float v = smoothstep(0.3, 0.8, d) * intensity;
+	float s = (grain * 0.6 + shock * 0.4) * n;
+	vec3 col = mix(vec3(n), tint.rgb, v / max(v + s, 0.001));
+	col = mix(col, vec3(0.6, 0.0, 0.0) * n, shock * 0.3);
+	COLOR = vec4(col, clamp(v + s, 0.0, 1.0));
 }
 """
 
@@ -39,9 +82,15 @@ var _held: Label
 var _msg: Label
 var _seq: Label
 var _stamina: ColorRect
+## NIGHTMARE: the flashlight's battery, under the hunger bar.
+var _battery: Control
+var _battery_fill: ColorRect
+var _battery_label: Label
 var _crosshair: ColorRect
 var _vignette: ColorRect
 var _vignette_mat: ShaderMaterial
+## 0..1: the picture tearing into static (see VIGNETTE_SHADER).
+var _shock := 0.0
 var _fade: ColorRect
 var _card_title: Label
 var _card_text: Label
@@ -75,7 +124,7 @@ func _ready() -> void:
 	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var shader := Shader.new()
-	shader.code = VIGNETTE_SHADER
+	shader.code = VIGNETTE_SHADER if GameState.hq() else VIGNETTE_SHADER_LITE
 	_vignette_mat = ShaderMaterial.new()
 	_vignette_mat.shader = shader
 	_vignette.material = _vignette_mat
@@ -135,6 +184,27 @@ func _ready() -> void:
 	_stamina.offset_bottom = -22
 	_stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_stamina)
+
+	_battery = Control.new()
+	_battery.position = Vector2(26, 150)
+	_battery.visible = GameState.nightmare()
+	_battery.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_battery)
+	var shell := ColorRect.new()
+	shell.color = Color(0.1, 0.1, 0.1, 0.8)
+	shell.size = Vector2(110, 16)
+	_battery.add_child(shell)
+	var nub := ColorRect.new()
+	nub.color = Color(0.3, 0.3, 0.3, 0.9)
+	nub.position = Vector2(110, 4)
+	nub.size = Vector2(5, 8)
+	_battery.add_child(nub)
+	_battery_fill = ColorRect.new()
+	_battery_fill.position = Vector2(2, 2)
+	_battery_fill.size = Vector2(106, 12)
+	_battery.add_child(_battery_fill)
+	_battery_label = _label(13, HORIZONTAL_ALIGNMENT_LEFT, _battery)
+	_battery_label.position = Vector2(122, -2)
 
 	_msg = _label(20, HORIZONTAL_ALIGNMENT_CENTER)
 	_msg.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -450,6 +520,8 @@ func _process(delta: float) -> void:
 	var prompt := f.get_prompt(player) if f and not player.acting else ""
 	if prompt == "" and player.held == "flaregun" and not player.hidden_in:
 		prompt = "Fire flare at him"
+	if prompt == "" and player.held == "cells" and not player.hidden_in and not player.acting:
+		prompt = "Put the batteries in the flashlight"
 	if prompt != "" and not GameState.touch_mode:
 		prompt = "[E]  " + prompt
 	_prompt.text = prompt
@@ -457,6 +529,12 @@ func _process(delta: float) -> void:
 	_stamina.visible = player.stamina < 0.99
 	_stamina.scale.x = player.stamina
 	_stamina.pivot_offset = Vector2(_stamina.size.x / 2.0, 0)
+	if _battery.visible:
+		var b := player.battery
+		_battery_fill.size.x = 106.0 * b
+		_battery_fill.color = Color(0.85, 0.15, 0.1) if b < 0.2 else (Color(0.9, 0.75, 0.2) if b < 0.5 else Color(0.55, 0.85, 0.35))
+		_battery_fill.modulate.a = 1.0 if b >= 0.2 or fmod(Time.get_ticks_msec() / 400.0, 2.0) < 1.4 else 0.3
+		_battery_label.text = "LIGHT %d%%" % roundi(b * 100.0) if b > 0.0 else "DEAD"
 
 	_msg_t -= delta
 	_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)
@@ -480,7 +558,15 @@ var afraid := false
 var _danger := 0.0
 
 
+## The picture tears into static for `seconds`, fading out from `amount`.
+func shock(amount: float, seconds: float) -> void:
+	_shock = maxf(_shock, amount)
+	var tw := create_tween()
+	tw.tween_property(self, "_shock", 0.0, seconds).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
 func _update_danger(delta: float) -> void:
+	_vignette_mat.set_shader_parameter("shock", clampf(_shock + _danger * 0.06, 0.0, 1.0))
 	if caveman == null or player.input_locked and not player.knocked_down:
 		_vignette_mat.set_shader_parameter("intensity", 0.45)
 		return

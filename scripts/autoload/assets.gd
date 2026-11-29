@@ -29,12 +29,17 @@ func tex(name: String) -> Texture2D:
 
 
 ## Textured PBR material. `tri` = world triplanar (for code-built walls).
+## NIGHTMARE: wood and stone come smeared with old blood.
+const NIGHTMARE_TEX := {"planks": "blood_planks", "stone_wall": "blood_stone"}
+
+
 func surface(name: String, tint := Color.WHITE, roughness := 0.9, metallic := 0.0, tri := 0.0, world := true) -> StandardMaterial3D:
-	var key := "%s/%s/%s/%s/%s/%s" % [name, tint.to_html(), roughness, metallic, tri, world]
+	var black := GameState.nightmare() and NIGHTMARE_TEX.has(name)
+	var key := "%s/%s/%s/%s/%s/%s/%s" % [name, tint.to_html(), roughness, metallic, tri, world, black]
 	if _materials.has(key):
 		return _materials[key]
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = tex(name)
+	m.albedo_texture = tex(NIGHTMARE_TEX[name] if black else name)
 	m.albedo_color = tint
 	m.roughness = roughness
 	m.metallic = metallic

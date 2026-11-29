@@ -33,7 +33,7 @@ func setup(p: Player) -> Survival:
 func _process(delta: float) -> void:
 	if not active or player == null or player.input_locked or get_tree().paused:
 		return
-	var rate := GameState.MAX_HUNGER / DRAIN_TIME * GameState.by_difficulty(0.8, 1.0, 1.25)
+	var rate := GameState.MAX_HUNGER / DRAIN_TIME * GameState.by_difficulty(0.8, 1.0, 1.25, 1.4)
 	if player.sprinting:
 		rate *= 1.6
 	GameState.hunger = maxf(0.0, GameState.hunger - rate * delta)

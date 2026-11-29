@@ -236,6 +236,13 @@ static func _fallback_item(id: String) -> Node3D:
 		"fuel":
 			mesh(root, box_mesh(Vector3(0.3, 0.42, 0.16)), Color(0.75, 0.1, 0.08), Vector3(0, 0.21, 0), Vector3.ZERO, glow)
 			mesh(root, cylinder(0.04, 0.04, 0.1, 5), Color(0.2, 0.2, 0.2), Vector3(0.1, 0.46, 0))
+		"cells":
+			# Two big D-cells, taped together.
+			for i in 2:
+				mesh(root, cylinder(0.034, 0.034, 0.12, 10), Color(0.12, 0.12, 0.12), Vector3(-0.035 + i * 0.07, 0.034, 0), Vector3(PI / 2, 0, 0), glow)
+				mesh(root, cylinder(0.035, 0.035, 0.03, 10), Color(0.85, 0.6, 0.1), Vector3(-0.035 + i * 0.07, 0.034, -0.05), Vector3(PI / 2, 0, 0), glow)
+				mesh(root, cylinder(0.01, 0.01, 0.012, 6), Color(0.7, 0.7, 0.7), Vector3(-0.035 + i * 0.07, 0.034, -0.068), Vector3(PI / 2, 0, 0))
+			mesh(root, box_mesh(Vector3(0.15, 0.072, 0.025)), Color(0.55, 0.5, 0.35), Vector3(0, 0.034, 0.02))
 		"battery":
 			mesh(root, box_mesh(Vector3(0.36, 0.24, 0.2)), Color(0.12, 0.12, 0.13), Vector3(0, 0.12, 0), Vector3.ZERO, glow)
 			mesh(root, cylinder(0.03, 0.03, 0.05, 5), Color(0.8, 0.1, 0.1), Vector3(0.11, 0.26, 0), Vector3.ZERO, 1.0)

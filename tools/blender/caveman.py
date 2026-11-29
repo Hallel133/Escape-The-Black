@@ -456,8 +456,13 @@ def walk_pose(t, stride=28.0, lean=14.0, bob=0.04, arm_swing=18.0, club_up=False
 
 def idle_pose(t):
     p = base_pose(16)
-    breath = math.sin(2 * math.pi * t)
+    breath = math.sin(2 * math.pi * t * 2)
     add(p, "chest", X, 3 * breath)
+    add(p, "spine", X, 1.5 * breath)
+    # Shoulders rise with each heavy breath; the head drifts, listening.
+    for side, sy in (("L", 1), ("R", -1)):
+        add(p, "upperarm." + side, Y, 3 * sy * breath)
+    add(p, "neck", Z, 14 * math.sin(2 * math.pi * t + 0.6))
     add(p, "head", Z, 10 * math.sin(2 * math.pi * t * 2) * (1 if math.sin(2 * math.pi * t * 3) > 0.6 else 0.2))
     for side in ("L", "R"):
         add(p, "thigh." + side, X, -12)
@@ -518,13 +523,104 @@ def attack_pose(t):
     return p
 
 
+def smooth(k):
+    k = max(0.0, min(1.0, k))
+    return k * k * (3 - 2 * k)
+
+
+def sniff_pose(t):
+    """Searching, nose up: short sharp sniffs, the head jerking from side to
+    side, shoulders hunched, one hand pawing the air."""
+    p = base_pose(26)
+    sweep = math.sin(2 * math.pi * t)
+    add(p, "neck", Z, 30 * sweep)
+    add(p, "head", Z, 18 * sweep)
+    # Three quick sniffs per cycle: the head jerks up and back.
+    sniff = max(0.0, math.sin(6 * math.pi * t)) ** 3
+    add(p, "head", X, -18 * sniff)
+    add(p, "chest", X, -6 * sniff)
+    for side in ("L", "R"):
+        add(p, "thigh." + side, X, -26)
+        add(p, "shin." + side, X, 42)
+        add(p, "foot." + side, X, 10)
+    add(p, "upperarm.L", X, -45 + 12 * math.sin(4 * math.pi * t))
+    add(p, "forearm.L", X, -60)
+    add(p, "upperarm.R", X, -15)
+    p["hips_offset"] = (0, 0, -0.16)
+    return p
+
+
+def roar_pose(t):
+    """Spotted you: rears up, head thrown back, arms flung wide, club high."""
+    p = base_pose(18)
+    up = smooth(t / 0.3) * (1.0 - smooth((t - 0.75) / 0.25))
+    shake = math.sin(2 * math.pi * t * 9) * up
+    add(p, "spine", X, -22 * up)
+    add(p, "chest", X, -16 * up + 2 * shake)
+    add(p, "neck", X, -20 * up)
+    add(p, "head", X, -25 * up + 4 * shake)
+    add(p, "upperarm.L", Y, 55 * up)
+    add(p, "upperarm.L", X, -40 * up)
+    add(p, "upperarm.R", X, -150 * up)
+    add(p, "forearm.R", X, -30 * up)
+    for side in ("L", "R"):
+        add(p, "thigh." + side, X, -14)
+        add(p, "shin." + side, X, 24)
+    p["hips_offset"] = (0, 0, -0.07 + 0.05 * up)
+    return p
+
+
+def lunge_pose(t):
+    """The pounce: drops low, then springs forward with both arms reaching."""
+    p = base_pose(20)
+    crouch = smooth(t / 0.25) * (1.0 - smooth((t - 0.25) / 0.2))
+    leap = smooth((t - 0.25) / 0.25) * (1.0 - smooth((t - 0.7) / 0.3))
+    add(p, "spine", X, 25 * crouch + 30 * leap)
+    add(p, "chest", X, 10 * leap)
+    add(p, "neck", X, -25 * leap)
+    add(p, "head", X, -15 * leap)
+    for side, sy in (("L", 1), ("R", -1)):
+        add(p, "thigh." + side, X, -60 * crouch + 25 * leap * (1 if side == "L" else -1))
+        add(p, "shin." + side, X, 80 * crouch + 20 * leap)
+        add(p, "upperarm." + side, X, -20 * crouch - 85 * leap)
+        add(p, "upperarm." + side, Y, 15 * sy * leap)
+        add(p, "forearm." + side, X, -20 * leap)
+    p["hips_offset"] = (0, 0, -0.07 - 0.3 * crouch + 0.08 * leap)
+    return p
+
+
+def grab_pose(t):
+    """The catch: both claws come up and close on you, he pulls you in and
+    his head lunges at your face."""
+    p = base_pose(14)
+    reach = smooth(t / 0.2)
+    pull = smooth((t - 0.3) / 0.25)
+    shake = math.sin(2 * math.pi * t * 7) * pull
+    add(p, "spine", X, 18 * reach - 10 * pull)
+    add(p, "chest", X, 8 * reach + 3 * shake)
+    add(p, "neck", X, -35 * reach + 25 * pull)
+    add(p, "head", X, -10 * reach + 18 * pull + 6 * shake)
+    for side, sy in (("L", 1), ("R", -1)):
+        add(p, "upperarm." + side, X, -95 * reach + 25 * pull)
+        add(p, "upperarm." + side, Y, 20 * sy * reach - 30 * sy * pull)
+        add(p, "forearm." + side, X, -15 * reach - 70 * pull)
+        add(p, "thigh." + side, X, -22)
+        add(p, "shin." + side, X, 30)
+    p["hips_offset"] = (0, 0, -0.1 + 0.04 * reach)
+    return p
+
+
 ANIMS = {
-    "idle-loop": (idle_pose, 48, 8),
-    "walk-loop": (lambda t: walk_pose(t), 24, 12),
-    "run-loop": (lambda t: walk_pose(t, stride=42, lean=30, bob=0.07, arm_swing=35, club_up=True, knee=75), 16, 8),
-    "search-loop": (search_pose, 72, 12),
-    "stunned-loop": (stunned_pose, 48, 8),
+    "idle-loop": (idle_pose, 72, 24),
+    "walk-loop": (lambda t: walk_pose(t), 24, 24),
+    "run-loop": (lambda t: walk_pose(t, stride=42, lean=30, bob=0.07, arm_swing=35, club_up=True, knee=75), 16, 16),
+    "search-loop": (search_pose, 72, 24),
+    "stunned-loop": (stunned_pose, 48, 16),
     "attack": (attack_pose, 20, 10),
+    "sniff-loop": (sniff_pose, 60, 30),
+    "roar": (roar_pose, 18, 18),
+    "lunge": (lunge_pose, 21, 14),
+    "grab": (grab_pose, 42, 21),
 }
 
 

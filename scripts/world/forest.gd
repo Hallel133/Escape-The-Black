@@ -84,7 +84,8 @@ func plant(isl: Island, rng: RandomNumberGenerator, colliders: Node3D) -> void:
 		_add("stump_0", Vector3(p.x, h - 0.05, p.y), rng.randf() * TAU, rng.randf_range(0.7, 1.2), 70.0, true)
 		_trunk(colliders, Vector3(p.x, h, p.y), 0.45, 1.0)
 		_count("stump")
-	for i in int(110 * _quality()):
+	# (No glowing mushrooms in NIGHTMARE: nothing gives light but your torch.)
+	for i in int(110 * _quality()) if not GameState.nightmare() else 0:
 		var p := Vector2(rng.randf_range(-58, 58), rng.randf_range(-58, 58))
 		var h := island.height_at(p.x, p.y)
 		if h < 1.2 or island.near_landmark(p, 1.5, false) or density.get_noise_2d(p.x, p.y) < 0.0:

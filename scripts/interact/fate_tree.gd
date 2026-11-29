@@ -37,6 +37,7 @@ func setup() -> FateTree:
 	_light.light_energy = 1.4
 	_light.omni_range = 11.0
 	_light.position = Vector3(0, 5.0, 0)
+	_light.add_to_group("world_light")
 	add_child(_light)
 	add_child(_fireflies())
 	return self

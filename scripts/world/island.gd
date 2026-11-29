@@ -109,8 +109,11 @@ func build(run_seed: int) -> void:
 	_build_waypoints()
 	_place_items()
 	_build_locations()
+	if GameState.nightmare():
+		_build_nightmare()
 	_bake_navigation()
 	spawn_food(run_seed)
+	spawn_cells(run_seed)
 
 
 # --- terrain ---------------------------------------------------------------
@@ -341,6 +344,7 @@ func _light(pos: Vector3, color: Color, energy: float, rng: float) -> OmniLight3
 	l.light_energy = energy
 	l.omni_range = rng
 	l.position = pos
+	l.add_to_group("world_light")
 	nav.add_child(l)
 	return l
 
@@ -407,7 +411,7 @@ func _build_hut() -> void:
 	campfire = Campfire.new()
 	nav.add_child(campfire)
 	campfire.position = fire
-	campfire.setup()
+	campfire.setup(1.0, true, GameState.nightmare())
 	_solid(fire, Vector3(1.4, 0.5, 1.4))
 	_model("bones", fire + Vector3(-1.8, 0, 1.0), 0.6)
 	_model("bones", c + Vector3(-3.0, 0, 4.5), 2.1)
@@ -648,6 +652,67 @@ func _build_props() -> void:
 	forest.name = "Forest"
 	add_child(forest)
 	forest.plant(self, _rng, nav)
+
+
+## NIGHTMARE: what he leaves of the people who came before you. Bodies
+## hanging from dead trees along his paths, more skulls on stakes, blood
+## sprayed over the hut and the beach.
+func _build_nightmare() -> void:
+	var spots := [Vector2(10, -14), Vector2(-16, 12), Vector2(26, 18), Vector2(-26, -20), Vector2(4, 30),
+			Vector2(-36, 30), Vector2(36, -20), Vector2(18, -32)]
+	for p: Vector2 in spots:
+		if height_at(p.x, p.y) < 0.6 or near_landmark(p, 1.0, false):
+			continue
+		var g := ground_v(p)
+		var yaw := _rng.randf() * TAU
+		var tree := _model("tree_dead_0", g, yaw, 0.9)
+		if tree == null:
+			continue
+		_hanged(g + Vector3(cos(yaw) * 1.1, 3.6, -sin(yaw) * 1.1), yaw)
+	for p: Vector2 in [Vector2(6, 10), Vector2(-8, -6), Vector2(14, -6), Vector2(-20, 4), Vector2(30, 0),
+			Vector2(-34, -8), Vector2(0, -30), Vector2(20, 36), Vector2(-28, 38)]:
+		if height_at(p.x, p.y) < 0.5 or near_landmark(p, 0.5, false):
+			continue
+		_model("skull_post", ground_v(p), _rng.randf() * TAU)
+	# Blood sprayed on the walls (decals need Forward+).
+	if GameState.hq():
+		var hut := ground_v(HUT)
+		for d: Array in [[hut + Vector3(2.2, 1.3, 3.1), 0.0], [hut + Vector3(-2.6, 1.2, -1.0), PI / 2],
+				[wreck_spawn + Vector3(0.6, 0.4, 0.8), 0.6], [campfire_pos + Vector3(0, 0.1, 0), -1.0]]:
+			_blood(d[0], d[1])
+
+
+## A body hanging by the neck from a branch, turning slowly in the wind.
+func _hanged(top: Vector3, yaw: float) -> void:
+	var pivot := Node3D.new()
+	pivot.position = top
+	pivot.rotation.y = yaw
+	nav.add_child(pivot)
+	var rope := Assets.lib("lib_rope")
+	var cloth := LowPoly.mat(Color(0.2, 0.17, 0.14))
+	var skin := Assets.lib("lib_skin")
+	LowPoly.mesh(pivot, LowPoly.cylinder(0.015, 0.015, 0.9, 5), Color.WHITE, Vector3(0, -0.45, 0), Vector3.ZERO, 0.0, rope)
+	var head := LowPoly.mesh(pivot, LowPoly.sphere(0.12, 8, 6), Color.WHITE, Vector3(0, -1.0, 0.03), Vector3.ZERO, 0.0, skin)
+	head.rotation.z = 0.5
+	LowPoly.mesh(pivot, LowPoly.cylinder(0.17, 0.14, 0.65, 8), Color.WHITE, Vector3(0, -1.47, 0), Vector3.ZERO, 0.0, cloth)
+	for sx: float in [-1.0, 1.0]:
+		LowPoly.mesh(pivot, LowPoly.cylinder(0.05, 0.04, 0.6, 6), Color.WHITE, Vector3(sx * 0.21, -1.5, 0), Vector3(0, 0, sx * 0.08), 0.0, skin)
+		LowPoly.mesh(pivot, LowPoly.cylinder(0.07, 0.05, 0.85, 6), Color.WHITE, Vector3(sx * 0.08, -2.2, 0), Vector3(0, 0, -sx * 0.03), 0.0, cloth)
+	# Turning slowly.
+	var tw := pivot.create_tween().set_loops()
+	var t := _rng.randf_range(3.5, 5.5)
+	tw.tween_property(pivot, "rotation:y", yaw + 0.5, t).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(pivot, "rotation:y", yaw - 0.5, t).set_trans(Tween.TRANS_SINE)
+
+
+func _blood(at: Vector3, yaw: float) -> void:
+	var d := Decal.new()
+	d.texture_albedo = Assets.tex("blood_smear")
+	d.size = Vector3(1.6, 1.6, 1.6)
+	d.position = at
+	d.rotation = Vector3(PI / 2 if yaw < 0.0 else 0.0, maxf(yaw, 0.0), 0)
+	d.albedo_mix = 0.95
+	nav.add_child(d)
 
 
 ## True near buildings, the campfire, and (with `paths`) the path to the north beach.
@@ -960,6 +1025,8 @@ func _place_items() -> void:
 		items.append_array(GameState.route_missing(route).filter(func(id): return id != "bamboo"))
 	items.append("machete")  # cuts the raft's bamboo
 	items.append_array(["flaregun", "flaregun"])
+	if GameState.nightmare():
+		items.append_array(["cells", "cells"])  # (more turn up every day)
 	items.reverse()  # pop_back below: route items first, flare guns last
 	if rest.size() < items.size():
 		push_warning("only %d item spots for %d items" % [rest.size(), items.size()])
@@ -1027,6 +1094,35 @@ func spawn_food(day_seed: int) -> void:
 			placed += 1
 	# Meat roasting by his campfire: the most filling, right outside his hut.
 	_food("meat", campfire_pos + Vector3(0.95, 0.0, -0.55), 0.4)
+
+
+## NIGHTMARE: a few fresh Batteries turn up every day in the undergrowth
+## (the ones nobody picked up rot away).
+const CELLS_PER_DAY := 3
+
+
+func spawn_cells(day_seed: int) -> void:
+	for c in get_tree().get_nodes_in_group("daily_cells"):
+		c.queue_free()
+	if not GameState.nightmare():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed + 31
+	var spots: Array = []
+	for kind: String in forest.food_spots:
+		spots.append_array(forest.food_spots[kind])
+	var placed := 0
+	var tries := 0
+	while placed < CELLS_PER_DAY and tries < 60 and not spots.is_empty():
+		tries += 1
+		var base: Vector3 = spots[rng.randi_range(0, spots.size() - 1)]
+		var a := rng.randf() * TAU
+		var p := ground(base.x + cos(a) * 1.6, base.z + sin(a) * 1.6)
+		if not in_bounds(p) or p.y < 0.4:
+			continue
+		var pick := spawn_pickup("cells", p + Vector3(0, 0.03, 0))
+		pick.add_to_group("daily_cells")
+		placed += 1
 
 
 func _food(kind: String, pos: Vector3, yaw: float) -> Food:

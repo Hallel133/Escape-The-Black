@@ -43,6 +43,11 @@ var anim: AnimationPlayer
 var _current_anim := ""
 var _attacking := 0.0
 var _say_t := 0.0
+var _eyes: OmniLight3D
+## Roaring when he first spots you (he stops for it), and the pounce once
+## he is close.
+var _roar_t := 0.0
+var _lunge_t := 0.0
 
 
 func _ready() -> void:
@@ -62,12 +67,13 @@ func _ready() -> void:
 	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_play("idle")
 	# Faint red glow from the eyes, so you can spot him in the dark.
-	var eyes := OmniLight3D.new()
-	eyes.light_color = Color(1.0, 0.1, 0.05)
-	eyes.light_energy = 0.6
-	eyes.omni_range = 2.5
-	eyes.position = Vector3(0, 1.75, 0.45)
-	model.add_child(eyes)
+	_eyes = OmniLight3D.new()
+	_eyes.light_color = Color(1.0, 0.1, 0.05)
+	_eyes.light_energy = 0.6
+	_eyes.omni_range = 2.5
+	_eyes.position = Vector3(0, 1.75, 0.45)
+	_eyes.add_to_group("enemy_light")
+	model.add_child(_eyes)
 
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 0.8
@@ -92,12 +98,14 @@ func reset_to(pos: Vector3) -> void:
 	_since_seen = 99.0
 	_saw_hide = false
 	_ignore_sight_t = 3.0
+	_roar_t = 0.0
+	_lunge_t = 0.0
 	model.rotation = Vector3.ZERO
 	_enter(State.PATROL)
 
 
 func stun() -> void:
-	_stun_t = GameState.by_difficulty(25.0, 20.0, 14.0)
+	_stun_t = GameState.by_difficulty(25.0, 20.0, 14.0, 7.0)
 	_enter(State.STUNNED)
 	Sfx.play_3d("stun", global_position, 4.0)
 	GameState.say("Direct hit! He's down - RUN!")
@@ -109,14 +117,17 @@ func _speed() -> float:
 	var day_bonus := 0.15 * (GameState.day - 1)
 	match state:
 		State.CHASE:
-			return GameState.by_difficulty(4.2, 4.8, 5.4) + day_bonus
+			if _roar_t > 0.0:
+				return 0.0
+			var chase := GameState.by_difficulty(4.2, 4.8, 5.4, 6.2) + day_bonus
+			return chase * (1.25 if _lunge_t > 0.0 else 1.0)
 		State.INVESTIGATE:
-			return GameState.by_difficulty(2.8, 3.3, 3.8) + day_bonus
+			return GameState.by_difficulty(2.8, 3.3, 3.8, 4.4) + day_bonus
 		State.SEARCH:
-			return 2.6 + day_bonus
+			return GameState.by_difficulty(2.6, 2.6, 2.6, 3.3) + day_bonus
 		State.STUNNED:
 			return 0.0
-	return GameState.by_difficulty(1.8, 2.1, 2.4) + day_bonus
+	return GameState.by_difficulty(1.8, 2.1, 2.4, 2.8) + day_bonus
 
 
 func _vision_range() -> float:
@@ -142,6 +153,11 @@ func _enter(s: int) -> void:
 			_stuck_t = 0.0
 			if prev != State.CHASE:
 				Sfx.play("stinger", -2.0)
+				# He throws his head back and roars before he comes for you.
+				_roar_t = 0.6
+				_lunge_t = 0.0
+				_lock_anim("roar", 0.6)
+				Sfx.play_3d("roar", global_position + Vector3.UP * 1.8, 2.0, randf_range(0.95, 1.1))
 		State.SEARCH:
 			_search_t = 10.0
 			_go(_last_seen)
@@ -173,7 +189,7 @@ func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
 		return
 	if not enabled or source == "caveman" or state == State.STUNNED or state == State.CHASE:
 		return
-	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3)
+	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3, 1.6)
 	if global_position.distance_to(pos) > radius:
 		return
 	if state == State.PATROL and source in ["player", "trap"] and _say_t <= 0.0:
@@ -191,6 +207,8 @@ func _physics_process(delta: float) -> void:
 		_play("idle")
 		return
 	_say_t -= delta
+	_roar_t -= delta
+	_lunge_t -= delta
 	_ignore_sight_t -= delta
 	_since_seen += delta
 
@@ -249,6 +267,11 @@ func _update_chase(delta: float) -> void:
 		_go(target)
 
 	var flat_dist := Vector2(global_position.x - target.x, global_position.z - target.z).length()
+	# Close enough: he pounces.
+	if flat_dist < 3.2 and _lunge_t < -1.5 and _roar_t <= 0.0:
+		_lunge_t = 0.7
+		_lock_anim("lunge", 0.7)
+		Sfx.play_3d("growl", global_position + Vector3.UP * 1.6, 4.0, 1.2)
 	if flat_dist < CATCH_DISTANCE + (0.4 if player.hidden_in else 0.0) and absf(global_position.y - target.y) < 1.8 and not GameState.debug.god:
 		_catch()
 		return
@@ -353,6 +376,8 @@ func _animate(delta: float) -> void:
 		_play("run", moving / 4.5)
 	elif moving > 0.3:
 		_play("walk", moving / 1.6)
+	elif state == State.SEARCH and anim.has_animation("sniff"):
+		_play("sniff")
 	elif state == State.INVESTIGATE or state == State.SEARCH:
 		_play("search")
 	else:
@@ -373,6 +398,35 @@ func act(name: String, speed := 1.0) -> void:
 	_current_anim = ""
 	_attacking = 0.0
 	_play(name, speed)
+
+
+## Plays a one-shot animation over the AI's choice for `seconds`.
+func _lock_anim(name: String, seconds: float) -> void:
+	if anim == null or not anim.has_animation(name):
+		return
+	_attacking = seconds
+	_current_anim = name
+	anim.speed_scale = 1.0
+	anim.play(name, 0.12)
+
+
+## The catch: he seizes you (falls back to the club swing).
+func play_grab() -> void:
+	if anim and anim.has_animation("grab"):
+		_lock_anim("grab", 1.4)
+	else:
+		play_attack()
+
+
+## His eyes blaze for a moment (the jumpscare).
+func flare_eyes(seconds: float) -> void:
+	if _eyes == null:
+		return
+	var tw := create_tween()
+	tw.tween_property(_eyes, "light_energy", 7.0, 0.08)
+	tw.parallel().tween_property(_eyes, "omni_range", 4.0, 0.08)
+	tw.tween_property(_eyes, "light_energy", 0.6, seconds).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(_eyes, "omni_range", 2.5, seconds)
 
 
 func play_attack() -> void:

@@ -1,6 +1,6 @@
 extends Node
 ## Renders a few viewpoints to PNG (needs a real display/GL, not --headless).
-##   godot --path . res://tests/screenshots.tscn -- <out_dir> [touch]
+##   godot --path . res://tests/screenshots.tscn -- <out_dir> [touch] [nightmare] [only=01,15]
 
 var out_dir := "user://shots"
 
@@ -18,6 +18,8 @@ func _ready() -> void:
 			_only = a.substr(5).split(",")
 	GameState.skip_intro = true
 	DirAccess.make_dir_recursive_absolute(out_dir)
+	if args.has("nightmare"):
+		GameState.difficulty = GameState.Difficulty.NIGHTMARE
 	GameState.new_game()
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
@@ -65,6 +67,8 @@ func _ready() -> void:
 	var bam := island.bamboo_stand.global_position
 	await _shot("21_bamboo", player, island.ground(bam.x + 4.0, bam.z + 3.0), atan2(4.0, 3.0), 0.15)
 	var hole := island.wreck_point(IntroCutscene.HOLE) - island.wreck_spawn
+	if GameState.nightmare():
+		await _shot("23_hanged", player, island.ground(10.0, -9.5), 0.0, 0.3)
 	await _shot("17_wreck_hole", player, island.wreck_spawn, atan2(-hole.x, -hole.z), -0.35)
 	get_tree().quit()
 

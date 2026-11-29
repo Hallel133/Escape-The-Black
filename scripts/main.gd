@@ -80,6 +80,10 @@ func _exit_tree() -> void:
 		GameState.fainted.disconnect(_on_fainted)
 
 
+var _sky_mat: ProceduralSkyMaterial
+var _moon_disc: MeshInstance3D
+
+
 func _build_environment() -> void:
 	env = Environment.new()
 	# Very dark night sky, slightly lighter at the horizon so treetops stand out.
@@ -90,6 +94,7 @@ func _build_environment() -> void:
 	sky_mat.ground_bottom_color = Color(0.0, 0.0, 0.0)
 	sky_mat.sun_angle_max = 0.0
 	sky_mat.energy_multiplier = 1.0
+	_sky_mat = sky_mat
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
@@ -104,6 +109,31 @@ func _build_environment() -> void:
 	env.glow_intensity = 0.7
 	env.glow_bloom = 0.03
 	env.glow_hdr_threshold = 0.9
+	if GameState.hq():
+		# Forward+: real light in the mist (the flashlight beam shows), contact
+		# shadows in every crevice, wet reflections, a cold desaturated grade.
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.tonemap_exposure = 1.45
+		env.ssao_enabled = true
+		env.ssao_radius = 1.4
+		env.ssao_intensity = 2.0
+		env.ssao_power = 1.6
+		env.ssil_enabled = true
+		env.ssil_intensity = 0.7
+		env.ssr_enabled = true
+		env.ssr_max_steps = 48
+		env.ssr_fade_out = 1.6
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_albedo = Color(0.55, 0.6, 0.68)
+		env.volumetric_fog_anisotropy = 0.55
+		env.volumetric_fog_length = 48.0
+		env.volumetric_fog_detail_spread = 1.5
+		env.volumetric_fog_ambient_inject = 0.35
+		env.volumetric_fog_sky_affect = 0.0
+		env.adjustment_enabled = true
+		env.adjustment_saturation = 0.78
+		env.adjustment_contrast = 1.08
+		env.glow_intensity = 0.55
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -111,6 +141,12 @@ func _build_environment() -> void:
 	moon = DirectionalLight3D.new()
 	moon.light_color = Color(0.55, 0.62, 0.85)
 	moon.rotation = Vector3(deg_to_rad(-40), deg_to_rad(35), 0)
+	if GameState.hq():
+		# Long moon shadows from the trees.
+		moon.shadow_enabled = true
+		moon.shadow_blur = 1.5
+		moon.directional_shadow_max_distance = 70.0
+		moon.light_volumetric_fog_energy = 0.6
 	add_child(moon)
 	# A moon in the sky, ignoring fog.
 	var m := StandardMaterial3D.new()
@@ -128,12 +164,14 @@ func _build_environment() -> void:
 	mi.material_override = m
 	mi.position = moon.global_basis.z * 230.0
 	add_child(mi)
+	_moon_disc = mi
 
 
 ## The island gets darker every day (and the debug Fullbright switch undoes it).
 func apply_darkness() -> void:
 	if GameState.debug.fullbright:
 		env.fog_enabled = false
+		env.volumetric_fog_density = 0.0
 		env.ambient_light_energy = 2.2
 		moon.light_energy = 1.2
 		player.flashlight.spot_range = 30.0
@@ -141,9 +179,26 @@ func apply_darkness() -> void:
 	env.fog_enabled = true
 	var d := GameState.darkness()
 	env.fog_density = lerpf(0.022, 0.05, d)
+	if GameState.hq():
+		# The volumetric mist does most of the work; the flat depth fog only
+		# swallows the distance.
+		env.fog_density *= 0.45
+		env.volumetric_fog_density = lerpf(0.01, 0.022, d)
 	env.ambient_light_energy = lerpf(0.55, 0.22, d)
 	moon.light_energy = lerpf(0.4, 0.12, d)
 	player.flashlight.spot_range = lerpf(24.0, 15.0, d)
+	# NIGHTMARE: no moon, no sky, no fires or lamps. Only your flashlight.
+	var black := GameState.nightmare()
+	_moon_disc.visible = not black
+	_sky_mat.energy_multiplier = 0.12 if black else 1.0
+	for l: Light3D in get_tree().get_nodes_in_group("world_light"):
+		l.visible = not black
+	if black:
+		env.ambient_light_energy = 0.035
+		moon.light_energy = 0.0
+		env.fog_density = lerpf(0.05, 0.07, d) * (0.5 if GameState.hq() else 1.0)
+		env.volumetric_fog_density = lerpf(0.025, 0.035, d)
+		player.flashlight.spot_range = 19.0
 
 
 func _intro() -> void:
@@ -208,6 +263,59 @@ func fate_doom() -> void:
 	hud.show_end(false, "fate_doom")
 
 
+## Caught: he lunges into your face. The view is yanked round onto him and
+## pulled in close to the skull mask, the eyes flare, the picture tears into
+## static with a red flash, a scream - then black.
+func _jumpscare() -> void:
+	player.force_unhide()
+	var eye := player.camera.global_position
+	var to := caveman.global_position - player.global_position
+	to.y = 0.0
+	if to.length() < 0.1:
+		to = -player.global_basis.z
+	to = to.normalized()
+	# Right in your face.
+	var at := player.global_position + to * 1.05
+	at.y = minf(caveman.global_position.y, player.global_position.y + 0.2)
+	caveman.global_position = at
+	caveman.rotation.y = atan2(-to.x, -to.z)
+	caveman.play_grab()
+	var face := caveman.global_position + Vector3(0, 1.55, 0)
+	var d := face - eye
+	var yaw := atan2(-d.x, -d.z)
+	var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+	var from_yaw := player.rotation.y
+	var to_yaw := from_yaw + wrapf(yaw - from_yaw, -PI, PI)
+	var from_pitch := player.head.rotation.x
+	var tw := create_tween().set_parallel(true)
+	tw.tween_method(func(k: float): player.set_look(lerpf(from_yaw, to_yaw, k), lerpf(from_pitch, pitch, k)), 0.0, 1.0, 0.12)
+	tw.tween_property(player, "view_fov", 50.0, 0.35).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	caveman.flare_eyes(1.2)
+	if Sfx.play("jumpscare", 2.0) == null:
+		Sfx.play("caught")
+		Sfx.play("roar", 4.0)
+		Sfx.play("stinger")
+	hud.flash(Color(0.55, 0.0, 0.0, 0.8), 0.18)
+	hud.shock(0.9, 0.45)
+	# Shake (and a second burst of static as he pulls you in).
+	var t := 0.0
+	var second := false
+	while t < 1.15:
+		if t > 0.7 and not second:
+			second = true
+			hud.shock(0.7, 0.4)
+			hud.flash(Color(0.4, 0.0, 0.0, 0.6), 0.1)
+		var a := 0.09 * (1.0 - t / 1.3)
+		player.camera.h_offset = randf_range(-a, a)
+		player.camera.v_offset = randf_range(-a, a)
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	await hud.fade(1.0, 0.12)
+	player.camera.h_offset = 0.0
+	player.camera.v_offset = 0.0
+	player.view_fov = 72.0
+
+
 func _on_caught() -> void:
 	_lose_day(false)
 
@@ -241,11 +349,7 @@ func _lose_day(fainted: bool) -> void:
 		await get_tree().create_timer(maxf(0.0, line - 1.4)).timeout
 		player.head.rotation.z = 0.0
 	else:
-		# Make the player face him.
-		var to := caveman.global_position - player.global_position
-		player.set_look(atan2(-to.x, -to.z), 0.15)
-		Sfx.play("caught")
-		await hud.fade(1.0, 0.5)
+		await _jumpscare()
 
 	var where := player.hidden_in.exit_point if player.hidden_in else player.global_position
 	if player.held != "":
@@ -265,6 +369,7 @@ func _lose_day(fainted: bool) -> void:
 	player.respawn(island.player_spawn, island.player_spawn_yaw)
 	caveman.reset_to(island.far_waypoint(island.player_spawn))
 	island.spawn_food(GameState.run_seed + GameState.day * 7919)
+	island.spawn_cells(GameState.run_seed + GameState.day * 7919)
 	if fainted:
 		GameState.set_health(12)
 		GameState.set_hunger(60.0)

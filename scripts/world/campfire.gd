@@ -11,11 +11,15 @@ var base_energy := 1.8
 var _t := randf() * 10.0
 
 
-func setup(size := 1.0, sound := true) -> Campfire:
+## `cold`: burnt out (NIGHTMARE): charred logs and a thread of smoke, no light.
+func setup(size := 1.0, sound := true, cold := false) -> Campfire:
 	var model := Assets.instance("campfire")
 	if model:
 		model.scale = Vector3.ONE * size
 		add_child(model)
+	if cold:
+		add_child(_smoke(size * 0.6))
+		return self
 	# Flames: three crossed quads plus a small bright core.
 	for i in 4:
 		var core := i == 3

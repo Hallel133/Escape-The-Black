@@ -24,8 +24,8 @@ const L_DOOR := 16
 ## bake (it only reads L_WORLD), so the rooms under them stay walkable.
 const L_ROOF := 32
 
-enum Difficulty { EASY, NORMAL, HARD }
-const DIFFICULTY_NAMES := ["Easy", "Normal", "Hard"]
+enum Difficulty { EASY, NORMAL, HARD, NIGHTMARE }
+const DIFFICULTY_NAMES := ["Easy", "Normal", "Hard", "NIGHTMARE"]
 
 const ITEMS := {
 	"planks": "Wooden Planks",
@@ -49,6 +49,7 @@ const ITEMS := {
 	"oil": "Lamp Oil",
 	"lighter": "Lighter",
 	"bamboo": "Bamboo Poles",
+	"cells": "Batteries",
 }
 
 ## The five ways off the island. Each step needs one item at the route's
@@ -240,13 +241,30 @@ func item_name(id: String) -> String:
 	return ITEMS.get(id, id.capitalize())
 
 
-func by_difficulty(easy: float, normal: float, hard: float) -> float:
+## True on the Forward+ renderer (desktop): volumetric fog, SSAO, SSR and
+## the other heavy effects are only switched on then. The web and phone
+## builds use the Compatibility renderer, which has none of them.
+func hq() -> bool:
+	return RenderingServer.get_current_rendering_method() == "forward_plus"
+
+
+## Picks the value for the current difficulty. Nightmare uses `nightmare`
+## when given, otherwise the Hard value.
+func by_difficulty(easy: float, normal: float, hard: float, nightmare := NAN) -> float:
 	match difficulty:
 		Difficulty.EASY:
 			return easy
 		Difficulty.HARD:
 			return hard
+		Difficulty.NIGHTMARE:
+			return hard if is_nan(nightmare) else nightmare
 	return normal
+
+
+## NIGHTMARE: pitch black (the flashlight is the only light and it eats
+## batteries), merciless, and he is faster and shrugs off flares quicker.
+func nightmare() -> bool:
+	return difficulty == Difficulty.NIGHTMARE
 
 
 ## 0.0 on the first day, 1.0 on the last. The island gets darker every day.
