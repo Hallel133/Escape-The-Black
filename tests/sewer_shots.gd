@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of the sewer, the maze and the other island (needs a display).
-##   godot --path . res://tests/sewer_shots.tscn -- <out_dir> [nightmare]
+##   godot --path . res://tests/sewer_shots.tscn -- <out_dir> [nightmare] [lit]
 
 var out_dir := "user://sewer"
 
@@ -12,6 +12,8 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	if args.has("nightmare"):
 		GameState.difficulty = GameState.Difficulty.NIGHTMARE
+	if args.has("lit"):
+		GameState.debug.fullbright = true
 	GameState.skip_intro = true
 	GameState.new_game()
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
@@ -50,6 +52,9 @@ func _ready() -> void:
 	# The other island.
 	await _shot("08_hatch", player, far.hatch.global_position + Vector3(4.0, 0.2, 1.5), far.hatch.global_position, 0.0)
 	await _shot("09_camp", player, far.camp + Vector3(4.0, 0.2, 5.0), far.camp + Vector3(0, 0.6, 0), 0.0)
+	await _shot("09b_tent_sign", player, far.camp + Vector3(5.5, 0.2, -6.0), far.camp + Vector3(-1.0, 0.8, -1.5), 0.0)
+	await _shot("09c_tent", player, far.camp + Vector3(-3.0, 0.2, 2.5), far.camp + Vector3(-3.0, 0.5, -2.0), 0.0)
+	await _shot("09d_sign", player, far.camp + Vector3(2.6, 0.2, -1.6) + Vector3(sin(-0.6), 0, cos(-0.6)) * 3.0, far.camp + Vector3(2.6, 1.2, -1.6), 0.0)
 	await _shot("10_skeleton_tree", player, far.skeleton_tree + Vector3(-4.5, 0.2, -6.0), far.skeleton_tree + Vector3(0.5, 2.2, 0), 0.0)
 	far.locker.open_up()
 	await get_tree().create_timer(1.0).timeout

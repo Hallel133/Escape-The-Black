@@ -105,8 +105,12 @@ func warm_up() -> void:
 		if island.locations.has(k):
 			spots.append(island.locations[k])
 	spots.append(caveman.global_position + Vector3(0, 0, 2.5))
+	# Web and phones (Compatibility): a lighter look around.
+	var yaws: Array = [0.0, PI * 0.5, PI, PI * 1.5] if GameState.hq() else [0.0, PI]
+	if not GameState.hq():
+		spots = spots.slice(0, 4)
 	for p in spots:
-		for yaw in [0.0, PI * 0.5, PI, PI * 1.5]:
+		for yaw: float in yaws:
 			cam.global_position = p + Vector3(0, 1.6, 0)
 			cam.rotation = Vector3(-0.15, yaw, 0)
 			await get_tree().process_frame

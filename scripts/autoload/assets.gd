@@ -209,8 +209,6 @@ func lib(name: String) -> Material:
 			return foliage("kapok_leaves", 0.06, 14.0)
 		"lib_fern_trunk":
 			return surface("palm_bark", Color(0.45, 0.35, 0.28))
-		"lib_tree_fern":
-			return foliage("tree_fern_frond", 0.06, 4.0)
 		"lib_banana_stem":
 			return surface("bamboo", Color(0.6, 0.85, 0.5))
 		"lib_banana_leaf":
@@ -231,6 +229,10 @@ func lib(name: String) -> Material:
 				sail.cull_mode = BaseMaterial3D.CULL_DISABLED
 				_materials["lib_sail"] = sail
 			return _materials["lib_sail"]
+		"lib_corrugated":
+			return surface("corrugated", Color(0.85, 0.8, 0.75), 0.6, 0.5) if has_pbr("corrugated") else surface("rust_metal", Color.WHITE, 0.6, 0.4)
+		"lib_tree_fern":
+			return foliage("tree_fern_frond", 0.06, 4.0, Color(0.7, 0.85, 0.55))
 		"lib_porcelain":
 			# Old glazed porcelain: off-white, glossy, grimy in the hollows.
 			if not _materials.has("lib_porcelain"):

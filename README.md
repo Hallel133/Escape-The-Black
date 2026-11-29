@@ -9,8 +9,12 @@ He wears a horned skull mask with red eyes glowing through it, and carries a spi
 He hunts by sound and sight.
 You have **5 days** to get off the island. Each time he catches you, or you collapse, you lose a day.
 
-Version **1.0**. The 3D models are built with Blender scripts, the textures with a Python script and
-the sounds with another (see *Art pipeline*); the narrator is pre-rendered speech.
+Version **1.1**. The world is dressed with real, scanned assets: PBR textures and photogrammetry
+models from Poly Haven, photographed leaves and grass from ambientCG, and recorded sounds from
+OpenGameArt (all CC0, listed in `docs/CREDITS_ASSETS.md`). What isn't scanned (the trees' shapes,
+the buildings, the caveman, the boat) is built with Blender scripts and wears the scanned materials.
+The narrator is pre-rendered speech. Play goes through a loading screen that builds the island in
+steps and compiles the shaders before you get control, so there is no freeze.
 
 On PC the game renders with **Forward+**: volumetric fog (your flashlight beam shows in the mist),
 SSAO, screen-space reflections, moon shadows, film grain and a lens that tears into static when he
@@ -155,6 +159,8 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
   `godot --headless --export-release "Web" build/web/index.html`
   Serve the folder over HTTP to play, for example `python3 -m http.server -d build/web`, then open `http://localhost:8000`.
   The preset has threads turned off, so it works on any static host (GitHub Pages, itch.io) without special headers.
+  The web and Android presets leave out the scanned assets (`assets/pbr`, `assets/models/scan`) to keep
+  the download small (~100 MB); the game falls back to its own generated textures and models there.
 * **Windows / Linux**: use the `Windows` / `Linux` presets.
 * **Android**: needs the Android SDK and a debug keystore set up in *Editor Settings → Export → Android*. Then use the `Android` preset.
 * **iOS**: needs a Mac with Xcode. Add an iOS preset in the editor.
@@ -176,6 +182,7 @@ godot --headless --path . res://tests/smoke_test.tscn
 godot --path . res://tests/screenshots.tscn -- /tmp/shots [touch] [nightmare] [only=01,15]   # fixed viewpoints
 godot --path . res://tests/sewer_shots.tscn -- /tmp/sewer [nightmare]          # the sewer, the other island, the laptop
 godot --path . res://tests/jumpscare_shots.tscn -- /tmp/jumpscare              # frames of being caught
+godot --path . res://tests/load_profile.tscn [-- staged /tmp/loading.png]      # loading time and hitches
 godot --path . res://tests/intro_shots.tscn -- /tmp/intro [seconds ...]      # frames from the intro
 godot --path . res://tests/action_shots.tscn -- /tmp/actions                  # hammering, pouring, the flare
 godot --path . res://tests/ending_shots.tscn -- /tmp/endings [boat radio ...]  # frames from the endings
@@ -250,6 +257,14 @@ python3 tools/audio/make_voice.py --model kokoro-v1.0.onnx --voices voices-v1.0.
 
 # 5. Sounds, ambience and tension music -> assets/audio/sfx/*.ogg (numpy, scipy, soundfile, ffmpeg)
 python3 tools/audio/make_sfx.py [ambient sewer jumpscare steps ...]
+#    then the recorded CC0 sounds from OpenGameArt on top (pip install py7zr)
+python3 tools/audio/fetch_sfx.py
+
+# 5b. Scanned assets (CC0): PBR textures + models from Poly Haven, leaf/grass photos from ambientCG
+python3 tools/assets/fetch_assets.py              # -> assets/pbr/, assets/models/scan/ (+ docs/CREDITS_ASSETS.md)
+python tools/assets/process_models.py             # (bpy) decimate, shrink textures, one mesh on its origin
+python3 tools/textures/photo_atlases.py           # leaves, palm fronds, ferns, grass from the photos
+python3 tools/textures/make_textures.py blood_pbr # NIGHTMARE blood over the scanned wood and stone
 
 # 6. Let Godot import, then set texture import flags (VRAM + mipmaps + normal maps)
 godot --headless --path . --import
@@ -258,7 +273,11 @@ godot --headless --path . --import
 ```
 
 * Blender materials named `lib_*` (bark, leaves, skin, ...) are swapped at runtime for the shared
-  textured materials in `scripts/autoload/assets.gd`. Other materials keep their Blender colours.
+  textured materials in `scripts/autoload/assets.gd` (scanned PBR sets from `assets/pbr` when they
+  are there). Other materials keep their Blender colours.
+* `Assets.SCAN_FOR` swaps scanned models in for game models by name (rocks, stumps, logs, ferns,
+  the fire pit, the jerrycan, crowbar, hammer, ...), also inside the forest's MultiMeshes.
+  `LowPoly.prop()` places any scan by its Poly Haven id.
 * You can also open `assets/source/escape_assets.blend` and edit by hand, then export a model as
   `.glb` into `assets/models/` with the same name. Godot picks it up automatically.
 * The caveman's animations are named `idle`, `walk`, `run`, `search`, `stunned`, `attack`, `sniff`,

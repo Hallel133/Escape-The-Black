@@ -155,7 +155,7 @@ def plank_shack(name, coll, w, d, h, door_side, windows=("e",), tint=None):
     """A frame of posts clad in vertical boards, with a rusty lean-to metal roof."""
     boards = lib_mat("lib_planks", "planks") if tint is None else lib_mat(tint, "planks")
     frame = lib_mat("lib_planks_dark", "planks")
-    metal = lib_mat("lib_rust_metal", "rust_metal")
+    metal = lib_mat("lib_corrugated", "rust_metal")
     r = rng(sum(map(ord, name)))
     parts = []
     bw = 0.22
