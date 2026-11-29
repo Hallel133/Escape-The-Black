@@ -9,8 +9,12 @@ He wears a horned skull mask with red eyes glowing through it, and carries a spi
 He hunts by sound and sight.
 You have **5 days** to get off the island. Each time he catches you, or you collapse, you lose a day.
 
-Status: **alpha**. The 3D models are built with Blender scripts and the textures with a Python script
-(see *Art pipeline*). Sound effects are synthesized in code; the narrator is pre-rendered speech.
+Version **1.0**. The 3D models are built with Blender scripts, the textures with a Python script and
+the sounds with another (see *Art pipeline*); the narrator is pre-rendered speech.
+
+On PC the game renders with **Forward+**: volumetric fog (your flashlight beam shows in the mist),
+SSAO, screen-space reflections, moon shadows, film grain and a lens that tears into static when he
+gets you. The web and phone builds use the Compatibility renderer, the same game with lighter effects.
 
 ## Quick start (בעברית)
 1. מתקינים את [Godot 4.4](https://godotengine.org/download) (גרסת Standard, לא .NET).
@@ -45,6 +49,30 @@ If he grabs you halfway, the step is not done.
 
 Items are placed at random every run. The key and the crowbar are always somewhere in the open.
 You carry **one** item at a time, unless the Fate Tree gives you a satchel.
+
+## NIGHTMARE
+
+The fourth difficulty. Pitch black: no moon, no sky, no fires, no lamps, no glowing mushrooms. Your
+flashlight is the only light, and it eats **batteries** (a bar under the hunger bar): it lasts about
+three minutes, browns out and stutters near the end, then dies. Batteries turn up around the island
+(more every day); hold them and press Use to change them. He runs faster, hears further, and a flare
+only stuns him for 7 s. The island shows what he did to the last people here: blood on wood and
+stone, bodies hanging from dead trees, more skulls. And something whispers in the dark.
+
+## The sewer and the other island
+
+Two ways lead down from the main island, both opened with the **crowbar** (loudly):
+a rusted grate hidden in a clearing in the jungle, and the loose latrine in the bunker.
+Below is an old sewer, forty metres down: a maze of arched wet-brick tunnels with a water channel, a
+steel grating walkway, rusted pipes and green fluorescent tubes (some flicker, some are dead), rats,
+the dead and their notes. The maze is different every run. The **Sewer Key** lies in its farthest
+dead end. If he was onto you, he climbs down after you and hunts you in the tunnels.
+
+A long tunnel runs east under the sea to a shaft up onto **the other island**: small, silent and
+dead. The last survivors' camp is there (a torn tent, a cold fire, graves) and a skeleton draped over
+the branch of a huge dead tree. The Sewer Key opens the steel box nailed to its trunk; the laptop
+inside shows their last log and then the credits, and you play on. He never comes up there, but
+something watches you from the tree line. Some of the items you need may be lying there too.
 
 ## Health and hunger
 
@@ -138,12 +166,16 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
 # hard landings, solid roofs, fear heartbeat, flare flight, animated actions, Konami/debug,
 # caveman AI, catch → next day, god mode, tower ladder climb, all 5 escape routes step by step,
 # all 7 fates, satchel, hunger/eating/starving/falls/fainting, narration files, riding every
-# escape vehicle (you stay in the seat while it moves), every ending cutscene.
+# escape vehicle (you stay in the seat while it moves), every ending cutscene, the sewer (crowbar
+# entrances, the maze joins up, he follows you down), the other island (the key, the box, the
+# laptop and credits), rendered sounds and audio buses, NIGHTMARE (darkness, batteries).
 godot --headless --path . --import
 godot --headless --path . res://tests/smoke_test.tscn
 
 # Pictures (need a display / GPU, or xvfb-run)
-godot --path . res://tests/screenshots.tscn -- /tmp/shots [touch] [only=01,15]   # fixed viewpoints
+godot --path . res://tests/screenshots.tscn -- /tmp/shots [touch] [nightmare] [only=01,15]   # fixed viewpoints
+godot --path . res://tests/sewer_shots.tscn -- /tmp/sewer [nightmare]          # the sewer, the other island, the laptop
+godot --path . res://tests/jumpscare_shots.tscn -- /tmp/jumpscare              # frames of being caught
 godot --path . res://tests/intro_shots.tscn -- /tmp/intro [seconds ...]      # frames from the intro
 godot --path . res://tests/action_shots.tscn -- /tmp/actions                  # hammering, pouring, the flare
 godot --path . res://tests/ending_shots.tscn -- /tmp/endings [boat radio ...]  # frames from the endings
@@ -156,7 +188,7 @@ godot --path . res://tests/model_views.tscn -- /tmp/views ufo,helicopter       #
 ## Project layout
 
 ```
-project.godot                 engine config (Compatibility renderer, autoloads, nav cell size)
+project.godot                 engine config (Forward+ on PC, Compatibility on web/phones, autoloads, nav cell size)
 export_presets.cfg            Web / Windows / Linux / Android
 scenes/menu.tscn, main.tscn   tiny scenes; all content is built in code
 scripts/autoload/
@@ -169,13 +201,17 @@ scripts/world/
   forest.gd                   jungle scattering (MultiMesh chunks + trunk colliders)
   campfire.gd                 animated campfire (flame shader, sparks, smoke, light, crackle)
   lowpoly.gd                  helpers for code-built geometry (walls, colliders)
+  underground.gd              the sewer maze (random every run, own navmesh), shafts up and down
+  far_island.gd               the other island: terrain, dead camp, skeleton tree, the watcher
+  rat.gd                      sewer rats
 scripts/player/               first-person controller (jump, falls, riding vehicles), ladder climbing,
                               actions.gd (animated item actions), touch controls, survival (hunger/health)
 scripts/fx/flare.gd           the flare gun's projectile
 scripts/enemy/caveman.gd      caveman AI state machine + animations
 scripts/interact/             pickups, food, doors, crates, hiding spots, traps, ladder, bamboo,
                               the five escape stations, the Fate Tree
-scripts/ui/                   HUD (hearts, hunger, journal, vignette, letterbox, end screens), menu, debug panel
+scripts/ui/                   HUD (hearts, hunger, battery, journal, lens effects, letterbox, end screens),
+                              menu, debug panel, terminal_screen.gd (the laptop's log and the credits)
 scripts/intro/                intro.gd (opening cutscene), endings.gd (ending cutscenes)
 scripts/main.gd               game loop: intro, caught/fainted → next day, endings
 tests/                        smoke test, picture tools
@@ -212,7 +248,10 @@ python3 tools/ui/extract_logo.py path/to/key_art.webp     # -> assets/ui/logo.pn
 pip install kokoro-onnx soundfile
 python3 tools/audio/make_voice.py --model kokoro-v1.0.onnx --voices voices-v1.0.bin [line ids]
 
-# 5. Let Godot import, then set texture import flags (VRAM + mipmaps + normal maps)
+# 5. Sounds, ambience and tension music -> assets/audio/sfx/*.ogg (numpy, scipy, soundfile, ffmpeg)
+python3 tools/audio/make_sfx.py [ambient sewer jumpscare steps ...]
+
+# 6. Let Godot import, then set texture import flags (VRAM + mipmaps + normal maps)
 godot --headless --path . --import
 python3 tools/textures/set_import_flags.py
 godot --headless --path . --import
@@ -222,7 +261,8 @@ godot --headless --path . --import
   textured materials in `scripts/autoload/assets.gd`. Other materials keep their Blender colours.
 * You can also open `assets/source/escape_assets.blend` and edit by hand, then export a model as
   `.glb` into `assets/models/` with the same name. Godot picks it up automatically.
-* The caveman's animations are named `idle`, `walk`, `run`, `search`, `stunned` and `attack`
+* The caveman's animations are named `idle`, `walk`, `run`, `search`, `stunned`, `attack`, `sniff`,
+  `roar`, `lunge` and `grab`
   (exported from Blender as `*-loop` actions, which Godot imports as looping).
 * If `assets/ui/logo.png` exists, the menu and the intro show it instead of the text title.
 * To replace a sound, set `Sfx._streams["name"]` to a loaded `AudioStream`.

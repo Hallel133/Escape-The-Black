@@ -18,6 +18,7 @@ Hide in beds, lockers, barrels and bushes - if he didn't see you get in, he won'
 A flare gun stuns him for a while. Each time he catches you, or you collapse, you lose a day.
 NIGHTMARE: total darkness. Your flashlight is the only light and its batteries run out - find more (E to change them).
 Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live with what it decides.
+The crowbar opens more than doors. Something runs under the island... and somewhere beyond it, another island.
 
 PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
 Phone: left side moves, right side looks, buttons on the right."""
@@ -71,7 +72,7 @@ func _ready() -> void:
 		_title = label
 
 	var sub := Label.new()
-	sub.text = "alpha build - a low-poly island horror"
+	sub.text = "v1.0 - a low-poly island horror"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 18)
 	sub.modulate = Color(0.7, 0.7, 0.7)
