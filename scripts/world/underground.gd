@@ -119,7 +119,7 @@ func _process(_delta: float) -> void:
 
 
 ## Bakes the navmesh for the tunnels (call once everything is built).
-func bake() -> void:
+func bake(threaded := false) -> void:
 	var nm := NavigationMesh.new()
 	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	nm.geometry_collision_mask = 1
@@ -131,7 +131,7 @@ func bake() -> void:
 	nm.agent_max_slope = 40.0
 	nm.filter_baking_aabb = AABB(ORIGIN + Vector3(-2, -1, -2), Vector3(W * TILE + 4, 6, D * TILE + 4))
 	nav.navigation_mesh = nm
-	nav.bake_navigation_mesh(false)
+	nav.bake_navigation_mesh(threaded)
 
 
 # --- layout ---------------------------------------------------------------------

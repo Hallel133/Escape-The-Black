@@ -74,6 +74,16 @@ var shaft_exits := {}
 var sewer_grate: SewerEntrance
 var sewer_toilet: SewerEntrance
 var _grate_spot := Vector2.ZERO
+## Loading screen: when `staged`, build() hands back a frame between its
+## steps (so the screen can draw) and bakes the navmeshes on a thread.
+signal progress(label: String, fraction: float)
+var staged := false
+
+
+func _tick(label: String, fraction: float) -> void:
+	progress.emit(label, fraction)
+	if staged:
+		await get_tree().process_frame
 
 
 func build(run_seed: int) -> void:
@@ -95,10 +105,12 @@ func build(run_seed: int) -> void:
 	dyn.name = "Dynamic"
 	add_child(dyn)
 
+	await _tick("Raising the island", 0.02)
 	_setup_flat_zones()
 	_compute_heights()
 	_build_terrain()
 	_build_ocean()
+	await _tick("Building the huts", 0.12)
 	_build_hut()
 	_build_north_beach()
 	_build_radio_hill()
@@ -109,29 +121,41 @@ func build(run_seed: int) -> void:
 	underground.name = "Underground"
 	add_child(underground)
 	_build_bunker()
+	await _tick("Washing up the wreck", 0.22)
 	_build_crates()
 	_build_wreck()
 	_build_fate_tree()
 	_build_raft_site()
 	_build_bamboo_grove()
 	_pick_grate_spot()
+	await _tick("Growing the jungle", 0.3)
 	_build_props()
+	await _tick("Setting his traps", 0.52)
 	_build_wild_hides()
 	_build_traps()
 	_build_waypoints()
+	await _tick("Digging the sewer", 0.58)
 	underground.build(self, run_seed)
+	await _tick("Something waits across the water", 0.68)
 	far_island = FarIsland.new()
 	far_island.name = "FarIsland"
 	add_child(far_island)
 	far_island.build(self, run_seed)
 	_build_sewer_grate()
 	shaft_exits["exit"] = far_island.hatch
+	await _tick("Hiding what you need", 0.76)
 	_place_items()
 	_build_locations()
 	if GameState.nightmare():
 		_build_nightmare()
+	await _tick("Teaching him the paths", 0.8)
 	_bake_navigation()
-	underground.bake()
+	if staged:
+		await nav.bake_finished
+	underground.bake(staged)
+	if staged:
+		await underground.nav.bake_finished
+	await _tick("Ripening the fruit", 0.96)
 	spawn_food(run_seed)
 	spawn_cells(run_seed)
 
@@ -1244,4 +1268,4 @@ func _bake_navigation() -> void:
 	NavigationServer3D.map_set_cell_size(map, nm.cell_size)
 	NavigationServer3D.map_set_cell_height(map, nm.cell_height)
 	nav.navigation_mesh = nm
-	nav.bake_navigation_mesh(false)
+	nav.bake_navigation_mesh(staged)

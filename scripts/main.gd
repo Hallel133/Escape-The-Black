@@ -16,6 +16,12 @@ var play_endings := true
 var _busy := false
 
 
+## Built under the loading screen: build in steps, then wait for start().
+var staged := false
+signal progress(label: String, fraction: float)
+signal built
+
+
 func _ready() -> void:
 	add_to_group("main")
 	get_tree().paused = false
@@ -23,8 +29,10 @@ func _ready() -> void:
 
 	island = Island.new()
 	island.name = "Island"
+	island.staged = staged
+	island.progress.connect(func(l: String, f: float): progress.emit(l, f * 0.9))
 	add_child(island)
-	island.build(GameState.run_seed)
+	await island.build(GameState.run_seed)
 
 	player = Player.new()
 	player.name = "Player"
@@ -68,10 +76,43 @@ func _ready() -> void:
 	debug_panel.setup(self)
 
 	apply_darkness()
+	if staged:
+		# Hold still until the loading screen is done.
+		player.input_locked = true
+		caveman.enabled = false
+		built.emit()
+		return
+	start()
+
+
+## Starts the game (the intro, or straight to day 1).
+func start() -> void:
 	if GameState.skip_intro:
 		_intro()
 	else:
 		_cinematic_intro()
+
+
+## Looks around the world for a few frames behind the loading screen, so the
+## renderer compiles its shaders before you play (instead of hitching then).
+func warm_up() -> void:
+	var cam := Camera3D.new()
+	cam.far = 300.0
+	add_child(cam)
+	cam.make_current()
+	var spots: Array[Vector3] = [island.wreck_spawn, island.player_spawn]
+	for k: String in ["Radio shack", "Stone circle", "Lighthouse", "Fate tree", "Sewer (maze)", "Skeleton tree"]:
+		if island.locations.has(k):
+			spots.append(island.locations[k])
+	spots.append(caveman.global_position + Vector3(0, 0, 2.5))
+	for p in spots:
+		for yaw in [0.0, PI * 0.5, PI, PI * 1.5]:
+			cam.global_position = p + Vector3(0, 1.6, 0)
+			cam.rotation = Vector3(-0.15, yaw, 0)
+			await get_tree().process_frame
+			progress.emit("Lighting the dark", 0.9 + 0.1 * float(spots.find(p)) / spots.size())
+	cam.queue_free()
+	player.camera.make_current()
 
 
 func _exit_tree() -> void:
@@ -509,7 +550,7 @@ func _on_escaped(ending: String) -> void:
 func _restart() -> void:
 	get_tree().paused = false
 	GameState.new_game()
-	get_tree().reload_current_scene()
+	get_tree().change_scene_to_file("res://scenes/loading.tscn")
 
 
 func _to_menu() -> void:

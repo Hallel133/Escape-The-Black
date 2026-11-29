@@ -148,7 +148,7 @@ func _on_difficulty() -> void:
 
 func _on_play() -> void:
 	GameState.new_game()
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	get_tree().change_scene_to_file("res://scenes/loading.tscn")
 
 
 func _process(delta: float) -> void:
