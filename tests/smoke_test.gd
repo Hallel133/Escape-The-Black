@@ -613,8 +613,101 @@ func _run() -> void:
 		await frames(2)
 
 
+	print("Sewer and the other island")
+	await _sewer(island, player, caveman)
+
 	print("Nightmare")
 	await _nightmare(island, player, caveman)
+
+
+func _until(cond: Callable, limit: float) -> float:
+	var t := 0.0
+	while not cond.call() and t < limit:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	return t
+
+
+func _sewer(island: Island, player: Player, caveman: Caveman) -> void:
+	var ug := island.underground
+	var far := island.far_island
+	player.input_locked = false
+	caveman.enabled = false
+	check(ug.connected(), "the maze joins both ways in to the tunnel east")
+	check(island.count_items("sewer_key") == 1 and ug._open_sides(int((ug.key_pos.x - Underground.ORIGIN.x) / Underground.TILE), int((ug.key_pos.z - Underground.ORIGIN.z) / Underground.TILE)) == 1, "the sewer key lies in a dead end")
+	check(ug.nav.navigation_mesh.get_polygon_count() > 20, "the tunnels have their own navmesh (%d polygons)" % ug.nav.navigation_mesh.get_polygon_count())
+	# The grate: shut without the crowbar, pried open with it.
+	var g := island.sewer_grate
+	player.teleport_to(g.global_position + Vector3(0.0, 0.1, 1.2))
+	player.set_held("")
+	g.interact(player)
+	check(not g.opened, "the grate won't budge without a crowbar")
+	player.set_held("crowbar")
+	await g.interact(player)
+	check(g.opened, "the crowbar pries the grate open")
+	# Down the shaft into the tunnels.
+	g.interact(player)
+	var t := await _until(func(): return island.level_of(player.global_position) == 1 and not player.climbing, 15.0)
+	check(island.level_of(player.global_position) == 1 and not player.climbing, "climbing down the grate takes you into the sewer (%.1f s)" % t)
+	await seconds(0.6)
+	check(player.is_on_floor() and player.global_position.y > Underground.Y - 0.5 and island.allowed(player.global_position), "you stand on the tunnel floor, inside the barrier")
+	check(main.level == 1, "the sewer's own mood and sound")
+	# He heard the grate: he follows you down.
+	caveman.reset_to(g.global_position + Vector3(4.0, 0.0, 4.0))
+	caveman.state = Caveman.State.SEARCH
+	caveman.enabled = true
+	GameState.debug.god = true
+	t = await _until(func(): return island.level_of(caveman.global_position) == 1, 30.0)
+	check(island.level_of(caveman.global_position) == 1, "he follows you down the shaft (%.1f s)" % t)
+	# Out along the tunnel and up onto the other island.
+	var ladder: SewerLadder = null
+	for c in ug.get_children():
+		if c is SewerLadder and c.shaft == "exit":
+			ladder = c
+	player.teleport_to(ug.shafts["exit"].foot)
+	ladder.interact(player)
+	t = await _until(func(): return island.level_of(player.global_position) == 2 and not player.climbing, 15.0)
+	check(island.level_of(player.global_position) == 2, "the far shaft comes up on the other island (%.1f s)" % t)
+	await seconds(0.8)
+	check(player.is_on_floor() and island.allowed(player.global_position), "standing on the other island, inside its shore")
+	await seconds(6.0)
+	check(island.level_of(caveman.global_position) != 2, "he never comes up onto the other island")
+	caveman.enabled = false
+	GameState.debug.god = false
+	# The box on the dead tree and the laptop inside.
+	var lk := far.locker
+	player.teleport_to(far.camp + Vector3(2.0, 0.2, 3.0))
+	player.set_held("crowbar")
+	lk.interact(player)
+	check(not lk.opened and not far.terminal.awake, "the box on the tree stays locked without the sewer key")
+	player.set_held("sewer_key")
+	await lk.interact(player)
+	check(lk.opened and far.terminal.awake and player.held == "", "the sewer key opens it: the laptop wakes up")
+	far.terminal.interact(player)
+	await frames(5)
+	var screen: TerminalScreen = null
+	for n in get_children() + main.get_tree().root.get_children():
+		if n is TerminalScreen:
+			screen = n
+	check(screen != null and player.input_locked, "the laptop shows the survivors' log")
+	if screen:
+		screen._skip = true
+		await seconds(0.5)
+		screen._skip = true
+		await seconds(0.5)
+		screen._skip = true
+		var gone := weakref(screen)
+		t = await _until(func(): return gone.get_ref() == null, 10.0)
+	check(not player.input_locked, "after the credits you play on")
+	# Back down the hatch, along the tunnel, up through the bunker latrine.
+	var toilet := island.sewer_toilet
+	player.teleport_to(toilet.global_position + Vector3(0, 0.1, 1.0))
+	player.set_held("crowbar")
+	await toilet.interact(player)
+	check(toilet.opened, "the crowbar levers the bunker toilet aside")
+	player.set_held("")
+	player.teleport_to(island.player_spawn)
+	check(island.level_of(player.global_position) == 0, "back on the island")
 
 
 func _nightmare(island: Island, player: Player, caveman: Caveman) -> void:

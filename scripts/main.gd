@@ -61,6 +61,7 @@ func _ready() -> void:
 	add_child(audio)
 	var ambient := Sfx.make_loop("ambient", audio, -8.0)
 	ambient.play()
+	_amb["0"] = ambient
 
 	debug_panel = DebugPanel.new()
 	add_child(debug_panel)
@@ -80,6 +81,13 @@ func _exit_tree() -> void:
 		GameState.fainted.disconnect(_on_fainted)
 
 
+## Where the player is (0 island, 1 sewer, 2 the other island) and the
+## settings apply_darkness() chose for up top.
+var level := 0
+var _base := {}
+var _mood_tw: Tween
+## Ambience loops per place.
+var _amb := {}
 var _sky_mat: ProceduralSkyMaterial
 var _moon_disc: MeshInstance3D
 
@@ -199,6 +207,71 @@ func apply_darkness() -> void:
 		env.fog_density = lerpf(0.05, 0.07, d) * (0.5 if GameState.hq() else 1.0)
 		env.volumetric_fog_density = lerpf(0.025, 0.035, d)
 		player.flashlight.spot_range = 19.0
+	_base = {"ambient": env.ambient_light_energy, "fog": env.fog_density, "fog_color": env.fog_light_color,
+		"vol": env.volumetric_fog_density, "vol_albedo": env.volumetric_fog_albedo, "moon": moon.light_energy}
+	_apply_mood(level, 0.0)
+
+
+## The mood of each place: the sewer is close, dank and green-black (and
+## the moon can't reach it); the other island is colder and greyer.
+func _apply_mood(where: int, seconds: float) -> void:
+	if _base.is_empty():
+		return
+	var t := {"ambient": _base.ambient, "fog": _base.fog, "fog_color": _base.fog_color,
+		"vol": _base.vol, "vol_albedo": _base.vol_albedo, "moon": _base.moon}
+	match where:
+		1:
+			t.ambient = _base.ambient * 0.3
+			t.fog = maxf(_base.fog, 0.012) * 1.1
+			t.fog_color = Color(0.008, 0.016, 0.008)
+			t.vol = maxf(_base.vol, 0.012)
+			t.vol_albedo = Color(0.45, 0.6, 0.42)
+			t.moon = 0.0
+		2:
+			t.ambient = _base.ambient * 0.7
+			t.fog = _base.fog * 1.3
+			t.fog_color = Color(0.025, 0.03, 0.04)
+			t.vol_albedo = Color(0.6, 0.62, 0.68)
+	if _mood_tw and _mood_tw.is_valid():
+		_mood_tw.kill()
+	if seconds <= 0.0:
+		env.ambient_light_energy = t.ambient
+		env.fog_density = t.fog
+		env.fog_light_color = t.fog_color
+		env.volumetric_fog_density = t.vol
+		env.volumetric_fog_albedo = t.vol_albedo
+		moon.light_energy = t.moon
+		return
+	_mood_tw = create_tween().set_parallel(true)
+	_mood_tw.tween_property(env, "ambient_light_energy", t.ambient, seconds)
+	_mood_tw.tween_property(env, "fog_density", t.fog, seconds)
+	_mood_tw.tween_property(env, "fog_light_color", t.fog_color, seconds)
+	_mood_tw.tween_property(env, "volumetric_fog_density", t.vol, seconds)
+	_mood_tw.tween_property(env, "volumetric_fog_albedo", t.vol_albedo, seconds)
+	_mood_tw.tween_property(moon, "light_energy", t.moon, seconds)
+
+
+func _process(_delta: float) -> void:
+	if island == null or player == null:
+		return
+	var now := island.level_of(player.global_position)
+	if now == level:
+		return
+	level = now
+	_apply_mood(level, 1.2)
+	# Swap the ambience: the island's wind and surf, dripping tunnels, the
+	# silent island's cold wind.
+	for k: String in _amb:
+		var p: Node = _amb[k]
+		var on := k == str(level)
+		var tw := create_tween()
+		tw.tween_property(p, "volume_db", (-8.0 if on else -60.0), 1.5)
+	if not _amb.has(str(level)):
+		var loop := Sfx.make_loop("sewer" if level == 1 else "wind", get_node("Ambience"), -60.0)
+		if loop:
+			loop.play()
+			_amb[str(level)] = loop
+			create_tween().tween_property(loop, "volume_db", -6.0, 1.5)
 
 
 func _intro() -> void:

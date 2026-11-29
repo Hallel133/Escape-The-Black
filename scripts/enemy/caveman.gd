@@ -48,6 +48,11 @@ var _eyes: OmniLight3D
 ## he is close.
 var _roar_t := 0.0
 var _lunge_t := 0.0
+## Following you down (or up) a sewer shaft: which one, and how long he has
+## been at its mouth.
+var _follow := ""
+var _follow_t := 0.0
+var _follow_repath := 0.0
 
 
 func _ready() -> void:
@@ -173,13 +178,17 @@ func _go(pos: Vector3) -> void:
 
 
 func _pick_waypoint() -> void:
-	if waypoints.is_empty():
+	var pts := waypoints
+	var island := _island()
+	if island and island.level_of(global_position) == 1 and not island.underground.waypoints.is_empty():
+		pts = island.underground.waypoints  # prowling the tunnels
+	if pts.is_empty():
 		return
-	var choice := waypoints[randi() % waypoints.size()]
+	var choice := pts[randi() % pts.size()]
 	for i in 4:
 		if choice.distance_to(global_position) > 12.0:
 			break
-		choice = waypoints[randi() % waypoints.size()]
+		choice = pts[randi() % pts.size()]
 	_wait = 0.0
 	_go(choice)
 
@@ -192,6 +201,9 @@ func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
 	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3, 1.6)
 	if global_position.distance_to(pos) > radius:
 		return
+	var island := _island()
+	if island and island.level_of(pos) != island.level_of(global_position):
+		return  # through forty metres of rock
 	if state == State.PATROL and source in ["player", "trap"] and _say_t <= 0.0:
 		GameState.say("...he heard that.")
 		_say_t = 6.0
@@ -216,6 +228,11 @@ func _physics_process(delta: float) -> void:
 	if _sense_t <= 0.0:
 		_sense_t = 0.15
 		_sense()
+
+	if _update_follow(delta):
+		_move(delta)
+		_animate(delta)
+		return
 
 	match state:
 		State.PATROL:
@@ -289,6 +306,76 @@ func _update_chase(delta: float) -> void:
 			_enter(State.PATROL)
 	else:
 		_stuck_t = 0.0
+
+
+func _island() -> Island:
+	return get_tree().get_first_node_in_group("island") as Island
+
+
+## You went down (or up) a sewer shaft. If he was onto you - chasing,
+## searching, or he heard the grate go - he goes to its mouth, sniffs, and
+## climbs after you. He never comes up onto the other island: down in the
+## tunnels he waits. Returns true while he is busy following.
+func _update_follow(delta: float) -> bool:
+	var island := _island()
+	if island == null or island.underground == null or state == State.STUNNED:
+		return false
+	var ug := island.underground
+	var me := island.level_of(global_position)
+	var you := island.level_of(player.global_position)
+	if me == you or you == 2:
+		_follow = ""
+		return false
+	if _follow == "":
+		var recent := Time.get_ticks_msec() / 1000.0 - ug.last_shaft_time < 90.0
+		if ug.last_shaft == "" or ug.last_shaft == "exit" or not recent:
+			return false
+		var mouth := _shaft_mouth(ug.last_shaft, me)
+		var onto_you := me == 1 or state == State.CHASE or state == State.SEARCH \
+			or (state == State.INVESTIGATE and _target.distance_to(mouth) < 12.0)
+		if not onto_you:
+			return false
+		_follow = ug.last_shaft
+		_follow_t = 0.0
+		_follow_repath = 0.0
+	var mouth := _shaft_mouth(_follow, me)
+	state = State.INVESTIGATE
+	_follow_repath -= delta
+	if _follow_repath <= 0.0:
+		_follow_repath = 0.5
+		_go(mouth)
+	if Vector2(global_position.x - mouth.x, global_position.z - mouth.z).length() < 1.8:
+		velocity = Vector3.ZERO
+		_follow_t += delta
+		if _follow_t > 2.5:
+			_cross(_follow, me)
+	return true
+
+
+func _shaft_mouth(name: String, level: int) -> Vector3:
+	var island := _island()
+	if level == 1:
+		return island.underground.shafts[name].foot
+	var e: Node3D = island.shaft_exits.get(name)
+	return e.global_position if e else global_position
+
+
+## Climbs through the shaft to the other end and carries on hunting there.
+func _cross(name: String, from_level: int) -> void:
+	var island := _island()
+	var to: Vector3
+	if from_level == 1:
+		var e: SewerEntrance = island.shaft_exits[name]
+		e.open_up()
+		to = e.out_path()[-1]
+	else:
+		to = island.underground.shafts[name].foot
+	global_position = to
+	velocity = Vector3.ZERO
+	_follow = ""
+	_last_seen = player.global_position
+	Sfx.play_3d("growl", to + Vector3.UP * 1.6, 6.0, 0.8, 50.0)
+	_enter(State.SEARCH)
 
 
 func _catch() -> void:

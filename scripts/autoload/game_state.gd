@@ -50,6 +50,7 @@ const ITEMS := {
 	"lighter": "Lighter",
 	"bamboo": "Bamboo Poles",
 	"cells": "Batteries",
+	"sewer_key": "Sewer Key",
 }
 
 ## The five ways off the island. Each step needs one item at the route's

@@ -261,9 +261,8 @@ func _physics_process(delta: float) -> void:
 	# The island's barrier: stay out of deep water and off the open sea. It
 	# checks the position itself, so jumping can't get you past it either.
 	var island := _island()
-	var deep := island != null and island.height_at(global_position.x, global_position.z) < -0.6 and global_position.y < 0.3
-	var outside := not island.in_bounds(global_position) if island else Vector2(global_position.x, global_position.z).length() > ISLAND_LIMIT
-	if deep or outside:
+	var outside := not island.allowed(global_position) if island else Vector2(global_position.x, global_position.z).length() > ISLAND_LIMIT
+	if outside:
 		global_position = _last_safe
 		velocity = Vector3.ZERO
 	elif is_on_floor():

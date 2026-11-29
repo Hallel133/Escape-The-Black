@@ -236,6 +236,18 @@ static func _fallback_item(id: String) -> Node3D:
 		"fuel":
 			mesh(root, box_mesh(Vector3(0.3, 0.42, 0.16)), Color(0.75, 0.1, 0.08), Vector3(0, 0.21, 0), Vector3.ZERO, glow)
 			mesh(root, cylinder(0.04, 0.04, 0.1, 5), Color(0.2, 0.2, 0.2), Vector3(0.1, 0.46, 0))
+		"sewer_key":
+			# A heavy iron key on a ring with a brass tag.
+			var iron := Color(0.32, 0.3, 0.28)
+			mesh(root, box_mesh(Vector3(0.03, 0.03, 0.22)), iron, Vector3(0, 0.02, 0), Vector3.ZERO, glow)
+			mesh(root, box_mesh(Vector3(0.08, 0.03, 0.04)), iron, Vector3(0.03, 0.02, 0.1), Vector3.ZERO, glow)
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.035
+			ring.outer_radius = 0.05
+			ring.rings = 10
+			ring.ring_segments = 4
+			mesh(root, ring, iron, Vector3(0, 0.02, -0.14), Vector3.ZERO, glow)
+			mesh(root, box_mesh(Vector3(0.06, 0.01, 0.09)), Color(0.75, 0.6, 0.25), Vector3(0.06, 0.02, -0.19), Vector3(0, 0.4, 0), 0.6)
 		"cells":
 			# Two big D-cells, taped together.
 			for i in 2:

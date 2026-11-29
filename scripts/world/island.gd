@@ -66,6 +66,14 @@ var _item_rng := RandomNumberGenerator.new()  # item placement (per run)
 var _open_spots: Array = []  # {pos, tag, crate}
 var _extra_waypoints: Array[Vector3] = []
 var _gated_spots: Array = []
+## The sewer maze under the island and the other island beyond it.
+var underground: Underground
+var far_island: FarIsland
+## Ways up out of the sewer: shaft name -> SewerEntrance on the surface.
+var shaft_exits := {}
+var sewer_grate: SewerEntrance
+var sewer_toilet: SewerEntrance
+var _grate_spot := Vector2.ZERO
 
 
 func build(run_seed: int) -> void:
@@ -97,21 +105,33 @@ func build(run_seed: int) -> void:
 	_build_circle()
 	_build_lighthouse()
 	_build_shed()
+	underground = Underground.new()
+	underground.name = "Underground"
+	add_child(underground)
 	_build_bunker()
 	_build_crates()
 	_build_wreck()
 	_build_fate_tree()
 	_build_raft_site()
 	_build_bamboo_grove()
+	_pick_grate_spot()
 	_build_props()
 	_build_wild_hides()
 	_build_traps()
 	_build_waypoints()
+	underground.build(self, run_seed)
+	far_island = FarIsland.new()
+	far_island.name = "FarIsland"
+	add_child(far_island)
+	far_island.build(self, run_seed)
+	_build_sewer_grate()
+	shaft_exits["exit"] = far_island.hatch
 	_place_items()
 	_build_locations()
 	if GameState.nightmare():
 		_build_nightmare()
 	_bake_navigation()
+	underground.bake()
 	spawn_food(run_seed)
 	spawn_cells(run_seed)
 
@@ -323,6 +343,49 @@ func _hide(lbl: String, pos: Vector3, size: Vector3, exit_pt: Vector3, cam_h: fl
 ## True where the player is allowed to stand: inside the island's barrier.
 func in_bounds(p: Vector3) -> bool:
 	return Vector2(p.x, p.z).length() <= PLAY_RADIUS
+
+
+## 0 = the main island, 1 = the sewer, 2 = the other island.
+func level_of(p: Vector3) -> int:
+	if underground and underground.contains(p):
+		return 1
+	if far_island and far_island.contains(p):
+		return 2
+	return 0
+
+
+## The barrier for wherever you are: the island's edge and deep water up
+## top, the far island's shore over there, and the tunnels down below
+## (falling out of them sends you back).
+func allowed(p: Vector3) -> bool:
+	match level_of(p):
+		1:
+			return p.y > Underground.Y - 3.0
+		2:
+			return far_island.in_bounds(p) and not (far_island.height_at(p.x, p.z) < -0.6 and p.y < 0.3)
+	if p.y < Underground.Y + 12.0 and p.y < height_at(p.x, p.z) - 6.0:
+		return false
+	return in_bounds(p) and not (height_at(p.x, p.z) < -0.6 and p.y < 0.3)
+
+
+## The secret grate: a clear patch of jungle away from everything.
+func _pick_grate_spot() -> void:
+	for p: Vector2 in [Vector2(-8, -40), Vector2(28, -8), Vector2(-20, 40), Vector2(36, 26), Vector2(-46, 6)]:
+		if near_landmark(p, 3.0) or height_at(p.x, p.y) < 1.2 or not in_bounds(ground_v(p)):
+			continue
+		_grate_spot = p
+		_clear_zones.append([p, 2.5])
+		return
+	_grate_spot = Vector2(-8, -40)
+
+
+func _build_sewer_grate() -> void:
+	sewer_grate = SewerEntrance.new()
+	dyn.add_child(sewer_grate)
+	sewer_grate.position = ground_v(_grate_spot)
+	sewer_grate.rotation.y = 0.6
+	sewer_grate.setup("grate", "grate", underground, 0.6)
+	shaft_exits["grate"] = sewer_grate
 
 
 ## Every place an item can spawn (for tests and debug).
@@ -625,6 +688,12 @@ func _build_bunker() -> void:
 	_hide("Hide in the locker", locker, Vector3(0.85, 2.1, 0.95), c + Vector3(-1.4, 0, 1.6), 1.5)
 	_spot(c + Vector3(1.5, 0.05, 1.5), "bunker")
 	_spot(c + Vector3(-1.5, 0.45, -1.8), "bunker")
+	# The latrine in the corner: loose on its base, over a shaft into the sewer.
+	sewer_toilet = SewerEntrance.new()
+	dyn.add_child(sewer_toilet)
+	sewer_toilet.position = c + Vector3(0.5, 0.0, -1.9)
+	sewer_toilet.setup("toilet", "toilet", underground, 0.0)
+	shaft_exits["toilet"] = sewer_toilet
 	_model("skull_post", c + Vector3(4.2, 0, 2.0), 0.3)
 
 
@@ -989,6 +1058,11 @@ func _build_locations() -> void:
 	locations["Lighthouse"] = ground_v(LIGHTHOUSE + Vector2(4, -4)) + Vector3(0, 0.1, 0)
 	locations["Shed"] = ground_v(SHED + Vector2(0, -4)) + Vector3(0, 0.1, 0)
 	locations["Bunker"] = ground_v(BUNKER + Vector2(5, 0)) + Vector3(0, 0.1, 0)
+	locations["Sewer grate"] = sewer_grate.global_position + Vector3(1.2, 0.1, 0.8)
+	locations["Sewer (maze)"] = underground.shafts["grate"].foot
+	locations["Sewer key"] = underground.key_pos + Vector3(0, 0.1, 1.0)
+	locations["Far island"] = far_island.hatch.global_position + Vector3(1.5, 0.2, 0)
+	locations["Skeleton tree"] = far_island.camp + Vector3(2.0, 0.2, 3.0)
 
 
 ## A waypoint far from the player, used when a new day starts.
@@ -1019,6 +1093,9 @@ func _place_items() -> void:
 	_put("key", open.pop_back())
 	_put("crowbar", open.pop_back())
 	var rest: Array = open + _gated_spots
+	# A few things end up on the other island (it's worth the trip).
+	for p: Vector3 in far_island.spots:
+		rest.append({"pos": p, "tag": "far", "crate": null})
 	_shuffle(rest)
 	var items := []
 	for route: String in GameState.ROUTES:
