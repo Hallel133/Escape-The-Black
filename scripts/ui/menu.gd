@@ -72,7 +72,7 @@ func _ready() -> void:
 		_title = label
 
 	var sub := Label.new()
-	sub.text = "v1.0 - a low-poly island horror"
+	sub.text = "v1.1 - an island horror"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 18)
 	sub.modulate = Color(0.7, 0.7, 0.7)

@@ -17,7 +17,7 @@ SIZE = 512
 ## Ground, walls and wood are made at this size (the Forward+ build shows
 ## the extra detail); foliage atlases stay at SIZE.
 HI = 1024
-HI_JOBS = {"grass", "sand", "rock", "bark", "planks", "stone_wall", "concrete", "rust_metal",
+HI_JOBS = {"ash_skin", "grass", "sand", "rock", "bark", "planks", "stone_wall", "concrete", "rust_metal",
            "brick_wet", "sewer_concrete", "grate", "pipe_rust", "tile_dirty", "blood_planks", "blood_stone"}
 
 
@@ -285,6 +285,23 @@ def skin():
     rgb = lerp(rgb, np.array([0.38, 0.14, 0.07]), stripes[..., None] * 0.6)
     save_rgb("skin", rgb)
     save_normal("skin", pores * 0.6 + n * 0.4, 2.5)
+
+
+def ash_skin():
+    """His hide: caked in soot, ash and dried tar until it is nearly black.
+    Grey ash collects in the creases, the tar cracks into plates, and old
+    rust-red stains show through (not a skin tone: a coating)."""
+    n = fbm(410, beta=2.1)
+    pores = fbm(411, beta=0.7)
+    plates = ridged(412, beta=1.6) ** 10
+    rgb = colorize(n * 0.6 + pores * 0.4, [(0.0, (0.035, 0.032, 0.03)), (0.6, (0.07, 0.065, 0.06)), (1.0, (0.11, 0.1, 0.095))])
+    ash = np.clip((fbm(413, beta=2.0, ax=1.0, ay=0.35) - 0.52) * 3.2, 0, 1)
+    rgb = lerp(rgb, np.array([0.3, 0.29, 0.28]), ash[..., None] * 0.45)
+    rgb = lerp(rgb, np.array([0.38, 0.37, 0.35]), plates[..., None] * 0.55)
+    stains = np.clip((fbm(414, beta=2.6) - 0.62) * 3, 0, 1)
+    rgb = lerp(rgb, np.array([0.17, 0.05, 0.03]), stains[..., None] * 0.6)
+    save_rgb("ash_skin", rgb)
+    save_normal("ash_skin", pores * 0.45 + n * 0.25 - plates * 0.6, 4.0)
 
 
 def fur():
@@ -659,6 +676,22 @@ def blood_stone():
     save_rgb("blood_stone", _blood_over(rgb, _blood_mask(360, 0.55), 362))
 
 
+def blood_pbr():
+    """NIGHTMARE versions of the scanned wood and stone (assets/pbr)."""
+    global SIZE
+    root = os.path.join(OUT, "..", "pbr")
+    for name, seed in (("planks", 350), ("stone_wall", 360)):
+        src = os.path.join(root, name, "diff.jpg")
+        if not os.path.exists(src):
+            continue
+        img = Image.open(src).convert("RGB")
+        SIZE = img.size[0]
+        rgb = np.asarray(img.resize((SIZE, SIZE))).astype(np.float32) / 255.0
+        out = _blood_over(rgb, _blood_mask(seed, 0.6), seed + 2)
+        Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).save(os.path.join(root, name, "diff_blood.jpg"), quality=88)
+    SIZE = 512
+
+
 def blood_smear():
     """A handprint-and-smear splatter with alpha, to slap on walls."""
     n = 512
@@ -696,7 +729,7 @@ def main():
     jobs = [grass, forest_floor, sand, rock, bark, palm_bark, planks, thatch, stone_wall,
             concrete, rust_metal, skin, fur, hair, bone, grass_blades, banana_leaf, bamboo, moss,
             sail, vines, charred, embers, flame_noise, rope, brick_wet, sewer_concrete, grate,
-            pipe_rust, tile_dirty, blood_planks, blood_stone, blood_smear]
+            pipe_rust, tile_dirty, blood_planks, blood_stone, blood_smear, blood_pbr, ash_skin]
     # `make_textures.py rope bark` rebuilds only those.
     only = sys.argv[1:]
     for job in jobs:

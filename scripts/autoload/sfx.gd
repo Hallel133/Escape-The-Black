@@ -60,7 +60,7 @@ func _ready() -> void:
 ## Swaps in the rendered .ogg sounds (they outrank the synthesized ones).
 func _load_rendered() -> void:
 	var names: Array = _streams.keys() + ["sewer", "wind", "drone", "chase", "jumpscare", "grunt", "sniff",
-		"cave_step", "whisper", "squeak", "scrape", "beep", "flash_dead"]
+		"cave_step", "whisper", "squeak", "scrape", "beep", "flash_dead", "monster_breath"]
 	for k: String in SURFACES:
 		for i in 4:
 			names.append("step_%s_%d" % [k, i])

@@ -66,7 +66,7 @@ func build(owner_island: Island, seed_value: int) -> void:
 	add_child(nav)
 	_brick = Assets.surface("brick_wet", Color(0.85, 0.85, 0.85), 0.55, 0.0, 0.33)
 	_concrete = Assets.surface("sewer_concrete", Color.WHITE, 0.75, 0.0, 0.3)
-	_pipe = Assets.surface("pipe_rust", Color.WHITE, 0.55, 0.5, 0.5)
+	_pipe = Assets.surface("pipe_rust", Color(0.45, 0.36, 0.3), 0.55, 0.5, 0.5)
 	var g := StandardMaterial3D.new()
 	g.albedo_texture = Assets.tex("grate")
 	g.normal_enabled = true
@@ -379,6 +379,10 @@ func _tube(at: Vector3, along_z: bool) -> void:
 	tube.material_override = m
 	tube.position = at
 	nav.add_child(tube)
+	# The fitting around it (scanned).
+	var fit := LowPoly.prop(nav, "mounted_fluorescent_lights", at + Vector3(0, 0.07, 0), 0.0 if not along_z else PI / 2, 1.2)
+	if fit:
+		fit.rotation.z = 0.0
 	tube.add_to_group("world_glow")
 	var dead := _rng.randf() < 0.2
 	var light := OmniLight3D.new()

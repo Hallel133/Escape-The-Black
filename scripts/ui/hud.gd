@@ -254,6 +254,7 @@ func _ready() -> void:
 	_card_text.offset_top = 0
 	_card_text.offset_bottom = 120
 	_card_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_text.visible = false
 
 	for top: bool in [true, false]:
 		var bar := ColorRect.new()
@@ -518,7 +519,9 @@ func _process(delta: float) -> void:
 
 	_day.text = "DAY %d / %d" % [GameState.day, GameState.MAX_DAYS]
 	var f := player.focus
-	var prompt := f.get_prompt(player) if f and not player.acting else ""
+	# No prompt while a card (a note you're reading, the day card) is up:
+	# it would print over the card's text.
+	var prompt := f.get_prompt(player) if f and not player.acting and not _card_text.visible else ""
 	if prompt == "" and player.held == "flaregun" and not player.hidden_in:
 		prompt = "Fire flare at him"
 	if prompt == "" and player.held == "cells" and not player.hidden_in and not player.acting:

@@ -194,15 +194,7 @@ func _build_trees() -> void:
 
 func _build_camp() -> void:
 	camp = ground(-6.0, -10.0)
-	var cloth := LowPoly.mat(Color(0.3, 0.32, 0.22))
-	# A collapsed ridge tent.
-	var tent := Node3D.new()
-	tent.position = camp + Vector3(-3.0, 0, -2.0)
-	tent.rotation = Vector3(0, 0.4, 0.18)
-	add_child(tent)
-	var prism := LowPoly.mesh(tent, LowPoly.prism(Vector3(2.2, 1.2, 2.6)), Color.WHITE, Vector3(0, 0.6, 0), Vector3.ZERO, 0.0, cloth)
-	prism.scale = Vector3(1.0, 0.7, 1.0)
-	LowPoly.add_box_collision(_static(tent.position), Vector3(2.0, 1.0, 2.4), Vector3(0, 0.5, 0))
+	_tent(camp + Vector3(-3.0, 0, -2.0), 0.4)
 	# The cold fire, log seats, a rusted pot.
 	var fire := Campfire.new()
 	add_child(fire)
@@ -212,18 +204,30 @@ func _build_camp() -> void:
 		var a := k * TAU / 3.0 + 0.4
 		_model("log", camp + Vector3(cos(a) * 1.6, 0, sin(a) * 1.6), a, 0.7)
 	LowPoly.mesh(self, LowPoly.cylinder(0.18, 0.14, 0.22, 10), Color(0.25, 0.2, 0.16), camp + Vector3(0.9, 0.11, 0.5))
-	# Their last message, carved on a board and smeared red.
-	var board := LowPoly.mesh(self, LowPoly.box_mesh(Vector3(1.6, 0.9, 0.06)), Color.WHITE, camp + Vector3(2.6, 1.0, -1.6), Vector3(0, -0.6, 0.05), 0.0, Assets.lib("lib_planks"))
-	LowPoly.mesh(self, LowPoly.cylinder(0.05, 0.05, 1.8, 6), Color.WHITE, camp + Vector3(2.6, 0.9, -1.6), Vector3.ZERO, 0.0, Assets.lib("lib_bark"))
+	# Their last message, daubed on a board nailed to a post (the post is
+	# behind the board), facing the camp.
+	var sign_at := camp + Vector3(2.6, 0, -1.6)
+	sign_at.y = height_at(sign_at.x, sign_at.z)
+	var sign := Node3D.new()
+	sign.position = sign_at
+	sign.rotation = Vector3(0, -0.6, 0.04)
+	add_child(sign)
+	LowPoly.mesh(sign, LowPoly.cylinder(0.055, 0.065, 1.9, 8), Color.WHITE, Vector3(0, 0.9, -0.09), Vector3.ZERO, 0.0, Assets.lib("lib_dead_bark"))
+	for row in 2:
+		LowPoly.mesh(sign, LowPoly.box_mesh(Vector3(1.7, 0.42, 0.05)), Color.WHITE, Vector3(0, 0.95 + row * 0.44, 0), Vector3(0, 0, (row - 0.5) * 0.03), 0.0,
+			Assets.surface("planks", Color(0.85, 0.82, 0.78), 0.9, 0.0, 1.0, false))
 	var words := Label3D.new()
 	words.text = "HE SEES\nIN THE DARK"
-	words.font_size = 72
-	words.pixel_size = 0.004
-	words.modulate = Color(0.55, 0.04, 0.03)
+	words.font_size = 64
+	words.pixel_size = 0.0029
+	words.line_spacing = -6.0
+	words.modulate = Color(0.45, 0.03, 0.02)
 	words.outline_size = 0
 	words.shaded = true
-	words.position = Vector3(0, 0.0, 0.04)
-	board.add_child(words)
+	words.double_sided = false
+	words.position = Vector3(0, 1.17, 0.03)
+	sign.add_child(words)
+	LowPoly.add_box_collision(_static(sign_at), Vector3(0.3, 1.9, 0.3), Vector3(0, 0.95, 0))
 	# Graves: mounds with crooked crosses.
 	for k in 4:
 		var gp := camp + Vector3(-1.5 + k * 1.4, 0, 4.0 + (k % 2) * 0.4)
@@ -236,9 +240,14 @@ func _build_camp() -> void:
 		add_child(cross)
 		LowPoly.mesh(cross, LowPoly.box_mesh(Vector3(0.07, 0.9, 0.06)), Color.WHITE, Vector3(0, 0.45, 0), Vector3.ZERO, 0.0, Assets.lib("lib_planks"))
 		LowPoly.mesh(cross, LowPoly.box_mesh(Vector3(0.5, 0.07, 0.06)), Color.WHITE, Vector3(0, 0.65, 0), Vector3.ZERO, 0.0, Assets.lib("lib_planks"))
-	# A pair of boots, stiff with blood.
-	for sx: float in [-0.12, 0.12]:
-		LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.1, 0.12, 0.28)), Color(0.18, 0.06, 0.04), camp + Vector3(1.8 + sx, 0.06, 2.2), Vector3(0, 0.3, 0))
+	# Their things, left where they dropped them.
+	for d: Array in [["rubber_boots", Vector3(1.8, 0, 2.2), 0.3, 1.0], ["vintage_suitcase", Vector3(-4.6, 0, 0.2), 1.3, 1.0],
+			["medical_box", Vector3(-1.6, 0, -0.6), 0.5, 1.0], ["fishermans_hat", Vector3(0.9, 0, 1.4), 2.0, 1.0],
+			["binoculars", Vector3(-0.4, 0, 1.9), 0.9, 1.0], ["can_rusted", Vector3(1.1, 0, -0.4), 0.0, 1.0],
+			["wooden_lantern_01", Vector3(-2.2, 0, 0.9), 0.0, 1.0], ["old_gas_mask", Vector3(-5.2, 0, -1.2), 1.0, 0.45]]:
+		var p: Vector3 = camp + d[1]
+		p.y = height_at(p.x, p.z)
+		LowPoly.prop(self, d[0], p, d[2], d[3])
 	var nt := Note.new()
 	add_child(nt)
 	nt.position = camp + Vector3(0.6, 0.05, -0.9)
@@ -246,6 +255,68 @@ func _build_camp() -> void:
 	spots.append(camp + Vector3(-1.2, 0.05, 1.4))
 	spots.append(ground(10.0, -16.0) + Vector3(0, 0.05, 0))
 	spots.append(ground(-14.0, 14.0) + Vector3(0, 0.05, 0))
+
+
+## A ridge tent of stiff old canvas on two poles, one corner come loose and
+## sagging, guy ropes pegged into the sand.
+func _tent(at: Vector3, yaw: float) -> void:
+	at.y = height_at(at.x, at.z)
+	var tent := Node3D.new()
+	tent.position = at
+	tent.rotation.y = yaw
+	add_child(tent)
+	var canvas := Assets.surface("canvas", Color(0.55, 0.52, 0.4), 0.95, 0.0, 1.0, false)
+	if canvas is BaseMaterial3D:
+		canvas = canvas.duplicate() as BaseMaterial3D
+		(canvas as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	var pole := Assets.lib("lib_dead_bark")
+	var rope := Assets.lib("lib_rope")
+	var w := 1.1
+	var h := 1.25
+	var length := 2.4
+	# Two sloping canvas sheets meeting at the ridge (one sags at the back).
+	for side: float in [-1.0, 1.0]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var sag := 0.0 if side < 0 else 0.35
+		var a := Vector3(0, h, -length / 2)
+		var b := Vector3(0, h - sag * 0.6, length / 2)
+		var c := Vector3(side * w, 0.02, length / 2 + 0.1)
+		var d := Vector3(side * w * (1.0 - sag * 0.4), 0.02 + sag * 0.15, -length / 2 - 0.1)
+		var steps := 6
+		for i in steps:
+			for j in steps:
+				var quad: Array[Vector3] = []
+				for k: Vector2 in [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]:
+					var u := k.x / steps
+					var v := k.y / steps
+					var top := a.lerp(b, u)
+					var bottom := d.lerp(c, u)
+					var p := top.lerp(bottom, v)
+					# The canvas slumps between the poles.
+					p.y -= sin(v * PI) * 0.08 + sin(u * PI) * sin(v * PI) * 0.06
+					quad.append(p)
+				for idx in [0, 1, 2, 0, 2, 3]:
+					var q: Vector3 = quad[idx]
+					st.set_uv(Vector2(q.z, q.distance_to(Vector3(0, h, q.z))))
+					st.add_vertex(q)
+		st.generate_normals()
+		st.generate_tangents()
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = canvas
+		tent.add_child(mi)
+	for z: float in [-length / 2, length / 2]:
+		LowPoly.mesh(tent, LowPoly.cylinder(0.025, 0.03, h + 0.05, 6), Color.WHITE, Vector3(0, (h + 0.05) / 2, z), Vector3.ZERO, 0.0, pole)
+		for side: float in [-1.0, 1.0]:
+			var from := Vector3(0, h - 0.05, z)
+			var to := Vector3(side * 0.7, 0.0, z + signf(z) * 1.1)
+			var mid := (from + to) / 2
+			var r := LowPoly.mesh(tent, LowPoly.cylinder(0.006, 0.006, from.distance_to(to), 4), Color.WHITE, mid, Vector3.ZERO, 0.0, rope)
+			r.look_at_from_position(mid, to, Vector3.UP)
+			r.rotate_object_local(Vector3.RIGHT, PI / 2)
+			LowPoly.mesh(tent, LowPoly.cylinder(0.012, 0.004, 0.18, 4), Color(0.3, 0.25, 0.18), to + Vector3(0, 0.05, 0), Vector3(0.3, 0, 0))
+	LowPoly.add_box_collision(_static(at), Vector3(2.2, 1.2, 2.6), Vector3(0, 0.6, 0))
 
 
 func _static(pos: Vector3) -> StaticBody3D:

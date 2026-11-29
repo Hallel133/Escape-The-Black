@@ -11,6 +11,10 @@ var _body: Node3D
 func _ready() -> void:
 	_body = Node3D.new()
 	add_child(_body)
+	rotation.y = randf() * TAU
+	# A real (scanned) rat, scaled up to a sewer rat; the old stand-in if missing.
+	if LowPoly.prop(_body, "street_rat", Vector3.ZERO, PI, 1.7) != null:
+		return
 	var fur := LowPoly.mat(Color(0.16, 0.13, 0.11))
 	LowPoly.mesh(_body, LowPoly.sphere(0.07, 6, 4), Color.WHITE, Vector3(0, 0.06, 0), Vector3.ZERO, 0.0, fur).scale = Vector3(1, 0.8, 1.8)
 	LowPoly.mesh(_body, LowPoly.sphere(0.04, 6, 4), Color.WHITE, Vector3(0, 0.07, -0.13), Vector3.ZERO, 0.0, fur)

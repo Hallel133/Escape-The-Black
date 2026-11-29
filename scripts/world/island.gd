@@ -146,6 +146,7 @@ func build(run_seed: int) -> void:
 	await _tick("Hiding what you need", 0.76)
 	_place_items()
 	_build_locations()
+	_dress()
 	if GameState.nightmare():
 		_build_nightmare()
 	await _tick("Teaching him the paths", 0.8)
@@ -504,8 +505,11 @@ func _build_hut() -> void:
 	LowPoly.mesh(nav, LowPoly.cylinder(0.15, 0.12, 0.25, 12), Color.WHITE, table + Vector3(0.3, 0.98, 0.1), Vector3.ZERO, 0.0, _tex("rust_metal", 2.0, Color.WHITE, 0.6, 0.4))
 	_spot(table + Vector3(-0.2, 0.86, 0))
 	_spot(c + Vector3(2.5, 0.05, 1.6))
-	# Dim lantern inside.
-	LowPoly.mesh(nav, LowPoly.sphere(0.1, 10, 6), Color(1.0, 0.6, 0.2), c + Vector3(0, 2.2, 0), Vector3.ZERO, 1.2)
+	# Dim lantern inside, hanging from the ridge beam.
+	if LowPoly.prop(nav, "wooden_lantern_01", c + Vector3(0, 1.75, 0), 0.4, 1.0) == null:
+		LowPoly.mesh(nav, LowPoly.sphere(0.1, 10, 6), Color(1.0, 0.6, 0.2), c + Vector3(0, 2.2, 0), Vector3.ZERO, 1.2)
+	else:
+		LowPoly.mesh(nav, LowPoly.cylinder(0.006, 0.006, 0.55, 4), Color(0.2, 0.18, 0.15), c + Vector3(0, 2.55, 0))
 	_light(c + Vector3(0, 2.0, 0), Color(1.0, 0.6, 0.3), 0.7, 6.0)
 	# Campfire and the Caveman's leftovers.
 	var fire := ground_v(HUT + Vector2(3.5, 8.0))
@@ -721,12 +725,17 @@ func _build_bunker() -> void:
 	LowPoly.room(nav, c, 6.0, 5.0, 2.5, "e", Color.WHITE, 1.6, Color.WHITE, concrete, concrete)
 	_door(c + Vector3(3.0, 0, -0.8), -PI / 2, "crowbar", false, Color(0.35, 0.35, 0.33))
 	# Cot and locker.
-	LowPoly.box(nav, Vector3(2.0, 0.4, 0.9), c + Vector3(-1.5, 0.2, -1.8), Color.WHITE, true, 0.0, 1, _tex("rust_metal", 1.0, Color(0.6, 0.7, 0.55), 0.7, 0.3))
+	if LowPoly.prop(nav, "old_bed_frame", c + Vector3(-1.5, 0.0, -1.8), PI / 2, 1.0, true) == null:
+		LowPoly.box(nav, Vector3(2.0, 0.4, 0.9), c + Vector3(-1.5, 0.2, -1.8), Color.WHITE, true, 0.0, 1, _tex("rust_metal", 1.0, Color(0.6, 0.7, 0.55), 0.7, 0.3))
 	var locker := c + Vector3(-2.5, 0, 1.6)
 	LowPoly.box(nav, Vector3(0.7, 2.0, 0.8), locker + Vector3(0, 1.0, 0), Color.WHITE, true, 0.0, 1, _tex("rust_metal", 1.0, Color(0.7, 0.8, 0.75), 0.6, 0.4))
 	_hide("Hide in the locker", locker, Vector3(0.85, 2.1, 0.95), c + Vector3(-1.4, 0, 1.6), 1.5)
 	_spot(c + Vector3(1.5, 0.05, 1.5), "bunker")
-	_spot(c + Vector3(-1.5, 0.45, -1.8), "bunker")
+	_spot(c + Vector3(-1.5, 0.55, -1.8), "bunker")
+	LowPoly.prop(nav, "old_military_crate", c + Vector3(1.8, 0.0, 1.7), 0.3, 1.0, true)
+	LowPoly.prop(nav, "ammo_box", c + Vector3(1.4, 0.3, 1.7), 1.1, 1.0)
+	LowPoly.prop(nav, "medical_box", c + Vector3(-0.6, 0.0, 2.1), 0.2, 1.0)
+	LowPoly.prop(nav, "old_gas_mask", c + Vector3(-2.75, 0.0, -0.3), 0.8, 0.5)
 	# The latrine in the corner: loose on its base, over a shaft into the sewer.
 	sewer_toilet = SewerEntrance.new()
 	dyn.add_child(sewer_toilet)
@@ -760,6 +769,60 @@ func _build_props() -> void:
 	forest.name = "Forest"
 	add_child(forest)
 	forest.plant(self, _rng, nav)
+
+
+## Real (scanned) clutter that makes the places feel lived in and abandoned:
+## junk washed up on the beaches, tools in the shed and the radio shack,
+## dead branches and stumps in the jungle.
+func _dress() -> void:
+	var hut := ground_v(HUT)
+	LowPoly.prop(nav, "wooden_bucket_01", hut + Vector3(1.4, 0.03, -2.3), 0.5)
+	LowPoly.prop(nav, "hatchet", hut + Vector3(2.0, 0.86, -1.9), 1.2, 1.0, false, Vector3(0, 0, PI / 2))
+	LowPoly.prop(nav, "dry_branches_medium_01", campfire_pos + Vector3(1.6, 0.0, 1.2), 0.7)
+	# The beaches: what the sea brings in.
+	var beach: Array = [[ground(-9.0, north_shore_z + 3.0), "lifebuoy", 0.0, Vector3(PI / 2 - 0.15, 0, 0)],
+		[ground(10.0, north_shore_z + 3.5), "old_tyre", 0.0, Vector3(PI / 2, 0, 0)],
+		[ground(-3.0, north_shore_z + 2.0), "barrel_03", 0.0, Vector3(PI / 2, 0, 0.3)],
+		[ground(13.0, north_shore_z + 6.0), "wooden_crate_02", 0.4, Vector3.ZERO]]
+	if wreck_spawn != Vector3.ZERO:
+		beach.append([ground(wreck_spawn.x + 4.0, wreck_spawn.z - 2.0), "wooden_crate_02", 1.2, Vector3.ZERO])
+		beach.append([ground(wreck_spawn.x - 3.5, wreck_spawn.z + 1.5), "old_tyre", 0.0, Vector3(PI / 2, 0, 0)])
+		beach.append([ground(wreck_spawn.x + 2.0, wreck_spawn.z + 3.0), "can_rusted", 0.0, Vector3(PI / 2, 0, 0)])
+	for b: Array in beach:
+		var pos: Vector3 = b[0]
+		if pos.y > -0.2:
+			LowPoly.prop(nav, b[1], pos + Vector3(0, 0.02, 0), _rng.randf() * TAU + float(b[2]), 1.0, b[1] != "can_rusted", b[3])
+	for i in 14:
+		var a := _rng.randf() * TAU
+		var r := _rng.randf_range(PLAY_RADIUS - 14.0, PLAY_RADIUS - 4.0)
+		var p := ground(cos(a) * r, sin(a) * r)
+		if p.y > 0.05 and p.y < 1.0:
+			LowPoly.prop(nav, "lambis_shell", p + Vector3(0, 0.01, 0), _rng.randf() * TAU, _rng.randf_range(0.8, 1.3))
+	# Radio shack: tools and a dead searchlight.
+	var rc := ground_v(RADIO)
+	LowPoly.prop(nav, "metal_tool_chest", rc + Vector3(1.6, 0.0, 1.45), PI, 1.0, true)
+	LowPoly.prop(nav, "power_box_01", rc + Vector3(2.35, 1.1, -1.2), -PI / 2, 1.0)
+	LowPoly.prop(nav, "propane_tank", rc + Vector3(-1.7, 0.0, 1.5), 0.3, 1.0, true)
+	LowPoly.prop(nav, "portable_searchlight", rc + Vector3(1.9, 0.8, -0.6), -2.0, 1.0)
+	# The shed: a ladder against the wall, a spade, a bucket.
+	var sc := ground_v(SHED)
+	LowPoly.prop(nav, "wooden_ladder", sc + Vector3(1.6, 0.0, 1.75), PI, 1.2, false, Vector3(-0.25, 0, 0))
+	LowPoly.prop(nav, "rusted_spade_01", sc + Vector3(-1.75, 0.0, 1.7), 0.4, 1.0, false, Vector3(0.18, 0, 0))
+	LowPoly.prop(nav, "wooden_bucket_01", sc + Vector3(-1.4, 0.0, -1.2), 0.0)
+	# The jungle floor: fallen branches and old stumps.
+	for i in 40:
+		var p := Vector2(_rng.randf_range(-55, 55), _rng.randf_range(-55, 55))
+		var h := height_at(p.x, p.y)
+		if h < 1.4 or near_landmark(p, 2.0):
+			continue
+		var g := ground_v(p)
+		match i % 4:
+			0, 1:
+				LowPoly.prop(nav, "dry_branches_medium_01", g, _rng.randf() * TAU, _rng.randf_range(0.8, 1.4))
+			2:
+				LowPoly.prop(nav, "tree_stump_02", g + Vector3(0, -0.06, 0), _rng.randf() * TAU, _rng.randf_range(0.6, 0.9), true)
+			3:
+				LowPoly.prop(nav, "nettle_plant", g, _rng.randf() * TAU, _rng.randf_range(3.0, 4.5))
 
 
 ## NIGHTMARE: what he leaves of the people who came before you. Bodies

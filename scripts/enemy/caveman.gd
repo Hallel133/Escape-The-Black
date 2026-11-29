@@ -503,7 +503,9 @@ func _sounds(delta: float) -> void:
 	if _voice_t <= 0.0:
 		_voice_t = randf_range(2.0, 4.0)
 		if state == State.CHASE and _roar_t <= 0.0:
-			Sfx.play_3d("grunt", head, 0.0, randf_range(0.85, 1.1), 30.0)
+			# Ragged breathing when he is right behind you, grunts further off.
+			var close := player != null and global_position.distance_to(player.global_position) < 9.0
+			Sfx.play_3d("monster_breath" if close and randf() < 0.6 else "grunt", head, 0.0, randf_range(0.9, 1.05), 30.0)
 		elif state == State.SEARCH or state == State.INVESTIGATE:
 			Sfx.play_3d("sniff", head, -2.0, randf_range(0.9, 1.1), 18.0)
 

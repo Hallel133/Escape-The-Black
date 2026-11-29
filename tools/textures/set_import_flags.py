@@ -27,3 +27,16 @@ for path in glob.glob(os.path.join(UI, "*.png.import")):
     s = re.sub(r"mipmaps/generate=\w+", "mipmaps/generate=true", s)
     open(path, "w").write(s)
     print("patched", os.path.basename(path))
+
+# Scanned PBR sets (assets/pbr/<set>/diff, nor, arm): VRAM + mipmaps, the
+# normal maps compressed as normal maps; the foliage atlases keep alpha.
+PBR = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "pbr")
+for path in glob.glob(os.path.join(PBR, "*", "*.import")):
+    s = open(path).read()
+    s = re.sub(r"compress/mode=\d", "compress/mode=2", s)
+    s = re.sub(r"mipmaps/generate=\w+", "mipmaps/generate=true", s)
+    is_normal = os.path.basename(path).startswith("nor.")
+    s = re.sub(r"compress/normal_map=\d", "compress/normal_map=%d" % (1 if is_normal else 2), s)
+    open(path, "w").write(s)
+    print("patched", os.path.relpath(path, PBR))
+

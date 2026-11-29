@@ -132,6 +132,29 @@ static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, colli
 	return body
 
 
+## Places a downloaded scan (Assets.scan) at `pos`. With `collide`, it gets
+## a box collider fitted to its bounds (a separate static body, layer 1).
+static func prop(parent: Node3D, id: String, pos: Vector3, yaw := 0.0, scale := 1.0, collide := false, tilt := Vector3.ZERO) -> Node3D:
+	var m := Assets.scan(id)
+	if m == null:
+		return null
+	parent.add_child(m)
+	m.position = pos
+	m.rotation = Vector3(tilt.x, yaw, tilt.z)
+	m.scale = Vector3.ONE * scale
+	if collide:
+		var mi := m.find_children("*", "MeshInstance3D", true, false)
+		if not mi.is_empty():
+			var aabb := (mi[0] as MeshInstance3D).get_aabb()
+			var body := StaticBody3D.new()
+			body.collision_layer = 1
+			body.collision_mask = 0
+			parent.add_child(body)
+			body.transform = m.transform
+			add_box_collision(body, aabb.size, aabb.get_center())
+	return m
+
+
 static func add_box_collision(body: CollisionObject3D, size: Vector3, pos := Vector3.ZERO) -> void:
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()

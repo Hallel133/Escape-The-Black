@@ -132,7 +132,7 @@ def body_mesh(coll):
             t = node(V("toe." + s) + Vector((off, -0.035, -0.005)), 0.016 if k else 0.02)
             link(ball, t)
 
-    body = skin_object("caveman_body", nodes, edges, radii, subdiv=2, coll=coll)
+    body = skin_object("caveman_body", nodes, edges, radii, subdiv=3, coll=coll)
     box_uv(body, 0.5)
     return set_mat(body, lib_mat("lib_skin", "skin"))
 

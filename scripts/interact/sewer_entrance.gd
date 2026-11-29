@@ -42,7 +42,9 @@ func setup(k: String, shaft_name: String, ug: Underground, face_yaw: float) -> S
 		"grate":
 			_cover = Node3D.new()
 			add_child(_cover)
-			LowPoly.mesh(_cover, LowPoly.cylinder(0.62, 0.62, 0.05, 16), Color.WHITE, Vector3(0, 0.04, 0), Vector3.ZERO, 0.0, _grate_mat())
+			# A real cast-iron manhole cover (scanned), rusted into its ring.
+			if LowPoly.prop(_cover, "water_manhole_cover", Vector3(0, 0.01, 0), 0.0, 1.75) == null:
+				LowPoly.mesh(_cover, LowPoly.cylinder(0.62, 0.62, 0.05, 16), Color.WHITE, Vector3(0, 0.04, 0), Vector3.ZERO, 0.0, _grate_mat())
 			var ring := TorusMesh.new()
 			ring.inner_radius = 0.56
 			ring.outer_radius = 0.64
@@ -56,13 +58,13 @@ func setup(k: String, shaft_name: String, ug: Underground, face_yaw: float) -> S
 		"toilet":
 			_cover = Node3D.new()
 			add_child(_cover)
-			var porcelain := LowPoly.mat(Color(0.66, 0.64, 0.58))
-			var grime := LowPoly.mat(Color(0.35, 0.3, 0.2))
-			LowPoly.mesh(_cover, LowPoly.cylinder(0.22, 0.16, 0.42, 12), Color.WHITE, Vector3(0, 0.21, 0.05), Vector3.ZERO, 0.0, porcelain)
-			LowPoly.mesh(_cover, LowPoly.cylinder(0.24, 0.24, 0.05, 12), Color.WHITE, Vector3(0, 0.44, 0.05), Vector3.ZERO, 0.0, grime)
-			LowPoly.mesh(_cover, LowPoly.box_mesh(Vector3(0.46, 0.4, 0.2)), Color.WHITE, Vector3(0, 0.62, -0.22), Vector3.ZERO, 0.0, porcelain)
-			LowPoly.mesh(_cover, LowPoly.box_mesh(Vector3(0.5, 0.05, 0.24)), Color.WHITE, Vector3(0, 0.84, -0.22), Vector3.ZERO, 0.0, grime)
-			LowPoly.mesh(_cover, LowPoly.cylinder(0.02, 0.02, 0.9, 6), Color.WHITE, Vector3(0, 1.3, -0.3), Vector3.ZERO, 0.0, metal)
+			var model := Assets.instance("toilet")
+			if model:
+				_cover.add_child(model)
+			else:
+				var porcelain := LowPoly.mat(Color(0.66, 0.64, 0.58))
+				LowPoly.mesh(_cover, LowPoly.cylinder(0.22, 0.16, 0.42, 12), Color.WHITE, Vector3(0, 0.21, 0.05), Vector3.ZERO, 0.0, porcelain)
+				LowPoly.mesh(_cover, LowPoly.box_mesh(Vector3(0.46, 0.4, 0.2)), Color.WHITE, Vector3(0, 0.62, -0.22), Vector3.ZERO, 0.0, porcelain)
 			# A filthy tiled patch on the floor and the wall behind.
 			var tiles := Assets.surface("tile_dirty", Color.WHITE, 0.4, 0.0, 1.2)
 			LowPoly.mesh(self, LowPoly.box_mesh(Vector3(1.6, 0.02, 1.6)), Color.WHITE, Vector3(0.4, 0.005, 0.0), Vector3.ZERO, 0.0, tiles)

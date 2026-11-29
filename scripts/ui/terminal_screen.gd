@@ -30,7 +30,7 @@ const LOG := [
 
 const CREDITS := """ESCAPE THE BLACK
 
-version 1.0
+version 1.1
 
 
 
@@ -56,6 +56,16 @@ Blender (scripted)
 
 NARRATION
 Kokoro TTS
+
+
+SCANNED TEXTURES & MODELS
+Poly Haven, ambientCG (CC0)
+
+
+RECORDED SOUNDS
+OpenGameArt.org contributors (CC0):
+jasinski, qubodup, Fantozzi,
+independent.nu, and many more
 
 
 INSPIRED BY

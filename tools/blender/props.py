@@ -3,7 +3,7 @@ import math
 
 from mathutils import Euler, Vector
 
-from common import (bevel, box_uv, color_mat, cube, cylinder, displace, ico, join, lib_mat, rng,
+from common import (bevel, box_uv, color_mat, cube, cylinder, displace, ico, join, lib_mat, mesh_object, rng,
                     set_mat, skin_object, torus, tube, uv_sphere)
 
 
@@ -229,6 +229,57 @@ def log_prop(coll):
     return set_mat(log, lib_mat("lib_bark", "bark"))
 
 
+def _lathe(name, profile, coll, segments=40):
+    """Revolves a (radius, height) profile around Z."""
+    verts, faces = [], []
+    n = len(profile)
+    for s in range(segments):
+        a = 2 * math.pi * s / segments
+        for r, z in profile:
+            verts.append((r * math.cos(a), r * math.sin(a), z))
+    for s in range(segments):
+        s2 = (s + 1) % segments
+        for i in range(n - 1):
+            faces.append((s * n + i, s2 * n + i, s2 * n + i + 1, s * n + i + 1))
+    return mesh_object(name, verts, faces, coll, smooth=True)
+
+
+def toilet(coll):
+    """An old squat-backed porcelain toilet (the bunker latrine): a lathed
+    pedestal and bowl, an oval rim, a cracked seat and lid, a high cistern
+    on the wall with its down pipe and pull chain. Front = -Y (+Z in Godot)."""
+    porcelain = lib_mat("lib_porcelain", None, color=(0.86, 0.84, 0.78, 1))
+    seat_mat = color_mat("toilet_seat", (0.16, 0.12, 0.09), 0.5)
+    metal = lib_mat("lib_rust_metal", "rust_metal")
+    parts = []
+    # Pedestal flaring into the bowl (profile: radius, height).
+    ped = _lathe("toilet_pedestal", [(0.0, 0.0), (0.17, 0.0), (0.15, 0.06), (0.12, 0.2), (0.14, 0.3),
+                                     (0.2, 0.36), (0.22, 0.4), (0.215, 0.41), (0.17, 0.4), (0.08, 0.3), (0.0, 0.28)], coll)
+    ped.scale = (1.0, 1.3, 1.0)
+    parts.append(set_mat(ped, porcelain))
+    # Seat and lid (lid raised against the cistern pipe).
+    seat = _lathe("toilet_seat", [(0.15, 0.415), (0.225, 0.415), (0.228, 0.432), (0.15, 0.432)], coll)
+    seat.scale = (1.0, 1.3, 1.0)
+    parts.append(set_mat(seat, seat_mat))
+    lid = _lathe("toilet_lid", [(0.0, 0.0), (0.225, 0.0), (0.225, 0.018), (0.0, 0.018)], coll)
+    lid.scale = (1.0, 1.3, 1.0)
+    lid.rotation_euler = (math.radians(-100), 0, 0)
+    lid.location = (0, 0.29, 0.43)
+    parts.append(set_mat(lid, seat_mat))
+    # Back block and the down pipe to a high cistern.
+    back = cube("toilet_back", (0.3, 0.12, 0.16), (0, 0.24, 0.35), coll, 0.02)
+    parts.append(set_mat(back, porcelain))
+    pipe = cylinder("toilet_pipe", 0.025, 1.1, 12, coll, (0, 0.3, 0.95))
+    parts.append(set_mat(pipe, metal))
+    tank = cube("toilet_cistern", (0.46, 0.16, 0.26), (0, 0.33, 1.6), coll, 0.02)
+    parts.append(set_mat(tank, porcelain))
+    chain = cylinder("toilet_chain", 0.004, 0.5, 6, coll, (0.2, 0.25, 1.25))
+    parts.append(set_mat(chain, metal))
+    handle = cube("toilet_handle", (0.03, 0.03, 0.08), (0.2, 0.25, 0.98), coll)
+    parts.append(set_mat(handle, seat_mat))
+    return join(parts, "toilet")
+
+
 def build_all(coll):
     out = []
     for i, (seed, sc) in enumerate(((1, (1.3, 1.0, 0.8)), (2, (1.0, 1.0, 1.0)), (3, (1.6, 1.1, 0.6)))):
@@ -247,6 +298,7 @@ def build_all(coll):
     out.append(("wreck_nails", nails))
     out.append(("boat_intact", boat_intact(coll)))
     out.append(("flashlight", flashlight(coll)))
+    out.append(("toilet", toilet(coll)))
     return out
 
 

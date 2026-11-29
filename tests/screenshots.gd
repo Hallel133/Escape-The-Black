@@ -1,6 +1,6 @@
 extends Node
 ## Renders a few viewpoints to PNG (needs a real display/GL, not --headless).
-##   godot --path . res://tests/screenshots.tscn -- <out_dir> [touch] [nightmare] [only=01,15]
+##   godot --path . res://tests/screenshots.tscn -- <out_dir> [touch] [nightmare] [lit] [only=01,15]
 
 var out_dir := "user://shots"
 
@@ -20,6 +20,9 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	if args.has("nightmare"):
 		GameState.difficulty = GameState.Difficulty.NIGHTMARE
+	# `lit`: debug fullbright, to judge models and textures.
+	if args.has("lit"):
+		GameState.debug.fullbright = true
 	GameState.new_game()
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)

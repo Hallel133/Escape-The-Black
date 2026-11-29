@@ -15,11 +15,13 @@ func setup() -> RadioStation:
 		"radio_fuse": ["Fit the Radio Fuse", "The fuse is blown - needs a Radio Fuse", "The radio crackles to life. Only static... the signal is too weak."],
 		"radio_booster": ["", "Only static - signal too weak. Boost the antenna tower.", ""],
 	}
-	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.7, 0.4, 0.4)), Color(0.28, 0.3, 0.26), Vector3(0, 0.2, 0), Vector3.ZERO, 0.0, Assets.surface("rust_metal", Color(0.55, 0.65, 0.5), 0.6, 0.4, 2.5, false))
-	LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.5, 0.18, 0.02)), Color(0.12, 0.12, 0.1), Vector3(0, 0.24, 0.21))
-	for i in 3:
-		LowPoly.mesh(self, LowPoly.cylinder(0.035, 0.035, 0.04, 6), Color(0.7, 0.7, 0.7), Vector3(-0.2 + i * 0.12, 0.08, 0.22), Vector3(PI / 2, 0, 0))
-	_light = LowPoly.mesh(self, LowPoly.sphere(0.03, 5, 3), Color(0.2, 0.2, 0.2), Vector3(0.28, 0.33, 0.21))
+	# An old military field transceiver (scanned), or a plain box without it.
+	if LowPoly.prop(self, "vintage_radio_transceiver", Vector3.ZERO, 0.0, 1.0) == null:
+		LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.7, 0.4, 0.4)), Color(0.28, 0.3, 0.26), Vector3(0, 0.2, 0), Vector3.ZERO, 0.0, Assets.surface("rust_metal", Color(0.55, 0.65, 0.5), 0.6, 0.4, 2.5, false))
+		LowPoly.mesh(self, LowPoly.box_mesh(Vector3(0.5, 0.18, 0.02)), Color(0.12, 0.12, 0.1), Vector3(0, 0.24, 0.21))
+		for i in 3:
+			LowPoly.mesh(self, LowPoly.cylinder(0.035, 0.035, 0.04, 6), Color(0.7, 0.7, 0.7), Vector3(-0.2 + i * 0.12, 0.08, 0.22), Vector3(PI / 2, 0, 0))
+	_light = LowPoly.mesh(self, LowPoly.sphere(0.02, 6, 4), Color(0.2, 0.2, 0.2), Vector3(0.24, 0.36, 0.2))
 	LowPoly.mesh(self, LowPoly.cylinder(0.01, 0.015, 0.7, 4), Color(0.5, 0.5, 0.5), Vector3(0.28, 0.75, -0.1))
 	LowPoly.add_box_collision(self, Vector3(0.9, 0.7, 0.7), Vector3(0, 0.3, 0))
 	_refresh()
