@@ -345,6 +345,21 @@ func in_bounds(p: Vector3) -> bool:
 	return Vector2(p.x, p.z).length() <= PLAY_RADIUS
 
 
+## What your feet are on at `p`: the tunnels' concrete, grating and
+## water; decks and floors; sand by the sea, grass and leaf litter inland.
+func surface_at(p: Vector3) -> String:
+	match level_of(p):
+		1:
+			return underground.surface_at(p)
+		2:
+			var fh := far_island.height_at(p.x, p.z)
+			return "wood" if p.y > fh + 0.3 else ("sand" if fh < 1.25 else "grass")
+	var h := height_at(p.x, p.z)
+	if p.y > h + 0.3:
+		return "wood"
+	return "sand" if h < 1.25 else "grass"
+
+
 ## 0 = the main island, 1 = the sewer, 2 = the other island.
 func level_of(p: Vector3) -> int:
 	if underground and underground.contains(p):

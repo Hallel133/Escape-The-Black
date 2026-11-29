@@ -86,6 +86,7 @@ func _exit_tree() -> void:
 var level := 0
 var _base := {}
 var _mood_tw: Tween
+var _whisper_t := 30.0
 ## Ambience loops per place.
 var _amb := {}
 var _sky_mat: ProceduralSkyMaterial
@@ -251,14 +252,22 @@ func _apply_mood(where: int, seconds: float) -> void:
 	_mood_tw.tween_property(moon, "light_energy", t.moon, seconds)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if island == null or player == null:
 		return
+	# NIGHTMARE: whispers in the dark, close by, now and then.
+	if GameState.nightmare() and not _busy and not player.input_locked:
+		_whisper_t -= delta
+		if _whisper_t <= 0.0:
+			_whisper_t = randf_range(40.0, 80.0)
+			var dir := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+			Sfx.play_3d("whisper", player.global_position + dir * 2.5 + Vector3(0, 1.6, 0), -2.0, randf_range(0.85, 1.05), 20.0)
 	var now := island.level_of(player.global_position)
 	if now == level:
 		return
 	level = now
 	_apply_mood(level, 1.2)
+	Sfx.set_underground(level == 1)
 	# Swap the ambience: the island's wind and surf, dripping tunnels, the
 	# silent island's cold wind.
 	for k: String in _amb:

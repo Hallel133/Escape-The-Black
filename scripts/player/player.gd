@@ -458,13 +458,15 @@ func _footsteps(delta: float, moving: bool, speed: float) -> void:
 	_step_t += delta * speed / 1.6
 	if floor(before) == floor(_step_t):
 		return
+	var island := _island()
+	var surface := island.surface_at(global_position) if island else "grass"
 	if crouching:
-		Sfx.play("step", -22.0, randf_range(0.8, 1.0))
+		Sfx.step(surface, -22.0, randf_range(0.8, 1.0))
 	elif sprinting:
-		Sfx.play("step", -6.0, randf_range(0.9, 1.1))
+		Sfx.step(surface, -5.0, randf_range(0.95, 1.1))
 		NoiseBus.emit_noise(global_position, 1.0, "player")
 	else:
-		Sfx.play("step", -14.0, randf_range(0.9, 1.1))
+		Sfx.step(surface, -13.0, randf_range(0.9, 1.1))
 		NoiseBus.emit_noise(global_position, 0.3, "player")
 
 
@@ -516,6 +518,7 @@ func _battery(delta: float) -> void:
 		battery = maxf(0.0, battery - delta / BATTERY_LIFE)
 	if battery <= 0.0 and flashlight_on:
 		set_flashlight(false)
+		Sfx.play("flash_dead", -2.0)
 		GameState.say("The flashlight sputters and dies.")
 		return
 	var e := FLASH_ENERGY
@@ -661,6 +664,7 @@ func _muzzle_flash(at: Vector3) -> void:
 
 func enter_hide(spot: HideSpot) -> void:
 	hidden_in = spot
+	Sfx.set_muffled(true)
 	velocity = Vector3.ZERO
 	global_position = spot.hide_point
 	_light_before_hide = flashlight_on
@@ -676,6 +680,7 @@ func exit_hide() -> void:
 		return
 	global_position = hidden_in.exit_point
 	hidden_in = null
+	Sfx.set_muffled(false)
 	flashlight_on = _light_before_hide
 	flashlight.visible = flashlight_on
 	Sfx.play("step", -10.0, 0.7)
@@ -683,6 +688,8 @@ func exit_hide() -> void:
 
 ## Used when caught: leave the hiding spot without moving.
 func force_unhide() -> void:
+	if hidden_in:
+		Sfx.set_muffled(false)
 	hidden_in = null
 	flashlight.visible = flashlight_on
 

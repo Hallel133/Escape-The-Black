@@ -616,6 +616,14 @@ func _run() -> void:
 	print("Sewer and the other island")
 	await _sewer(island, player, caveman)
 
+	print("Sounds")
+	for n: String in ["ambient", "sewer", "wind", "drone", "chase", "jumpscare", "roar", "whisper", "cave_step", "step_metal_0", "step_water_3", "scrape", "beep"]:
+		check(Sfx.get_stream(n) is AudioStreamOggVorbis, "rendered sound: %s" % n)
+	check((Sfx.get_stream("sewer") as AudioStreamOggVorbis).loop and not (Sfx.get_stream("jumpscare") as AudioStreamOggVorbis).loop, "ambience loops, one-shots don't")
+	for b: String in ["SFX", "Ambience", "Music", "Voice"]:
+		check(AudioServer.get_bus_index(b) != -1, "audio bus %s" % b)
+	check(island.surface_at(island.underground.shafts["grate"].foot) == "concrete" and island.surface_at(island.ground(0, island.north_shore_z + 1.0)) == "sand", "footsteps know the ground (concrete below, sand on the beach)")
+
 	print("Nightmare")
 	await _nightmare(island, player, caveman)
 
@@ -696,7 +704,7 @@ func _sewer(island: Island, player: Player, caveman: Caveman) -> void:
 		screen._skip = true
 		await seconds(0.5)
 		screen._skip = true
-		var gone := weakref(screen)
+		var gone: WeakRef = weakref(screen)
 		t = await _until(func(): return gone.get_ref() == null, 10.0)
 	check(not player.input_locked, "after the credits you play on")
 	# Back down the hatch, along the tunnel, up through the bunker latrine.

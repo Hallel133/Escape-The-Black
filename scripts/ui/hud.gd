@@ -482,6 +482,7 @@ func set_paused(p: bool) -> void:
 
 
 func show_end(won: bool, ending: String) -> void:
+	Sfx.stop_music()
 	ended = true
 	hide_card()
 	if touch:
@@ -569,6 +570,7 @@ func _update_danger(delta: float) -> void:
 	_vignette_mat.set_shader_parameter("shock", clampf(_shock + _danger * 0.06, 0.0, 1.0))
 	if caveman == null or player.input_locked and not player.knocked_down:
 		_vignette_mat.set_shader_parameter("intensity", 0.45)
+		Sfx.set_tension(0.0, false)
 		return
 	var d := caveman.global_position.distance_to(player.global_position)
 	var chasing := caveman.state == Caveman.State.CHASE
@@ -586,6 +588,7 @@ func _update_danger(delta: float) -> void:
 		if caveman.state == Caveman.State.STUNNED:
 			target *= 0.3
 	_danger = move_toward(_danger, target, delta * 0.8)
+	Sfx.set_tension(_danger, chasing and caveman.enabled)
 	_vignette_mat.set_shader_parameter("intensity", 0.45 + _danger * 0.45)
 	_vignette_mat.set_shader_parameter("tint", Color(0, 0, 0).lerp(Color(0.45, 0.0, 0.0), _danger))
 	if afraid:

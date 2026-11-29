@@ -1,6 +1,12 @@
 extends Node
-## Procedural sound effects. Every sound is synthesized at startup into an
-## AudioStreamWAV. Swap any entry in `_streams` for a real recording later.
+## Sound effects. Every sound is synthesized at startup into an
+## AudioStreamWAV; the richer rendered versions in assets/audio/sfx/*.ogg
+## (tools/audio/make_sfx.py: 44.1 kHz stereo, convolution reverb, ambience
+## beds, tension music, footsteps per surface) replace them when present.
+##
+## Buses: SFX (with a reverb for the tunnels and a low-pass for when you
+## are hiding), Ambience, Music (the tension drone and the chase loop) and
+## Voice.
 ## The narrator's lines are pre-rendered (tools/audio/make_voice.py) into
 ## assets/audio/voice/<id>.ogg and played with voice().
 
@@ -27,7 +33,18 @@ const VOICE := {
 	"end_beacon": "The old light burns again. A ship's boat grinds onto the sand, and strong hands pull you aboard. Behind you, the lamp gutters out... and the humming starts again.",
 }
 
+const SFX_DIR := "res://assets/audio/sfx/"
+## Rendered sounds that loop.
+const LOOPS := ["ambient", "sewer", "wind", "drone", "chase", "engine", "radio", "ritual", "fire", "rotor", "ufo", "pour"]
+const SURFACES := ["sand", "grass", "wood", "metal", "water", "concrete"]
+
 var _streams := {}
+var _reverb: AudioEffectReverb
+var _muffle: AudioEffectLowPassFilter
+var _drone: AudioStreamPlayer
+var _chase: AudioStreamPlayer
+var _tension := 0.0
+var _chasing := false
 var _rng := RandomNumberGenerator.new()
 var _voice: AudioStreamPlayer
 
@@ -36,6 +53,99 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.seed = 1337
 	_build_all()
+	_load_rendered()
+	_setup_buses()
+
+
+## Swaps in the rendered .ogg sounds (they outrank the synthesized ones).
+func _load_rendered() -> void:
+	var names: Array = _streams.keys() + ["sewer", "wind", "drone", "chase", "jumpscare", "grunt", "sniff",
+		"cave_step", "whisper", "squeak", "scrape", "beep", "flash_dead"]
+	for k: String in SURFACES:
+		for i in 4:
+			names.append("step_%s_%d" % [k, i])
+	for n: String in names:
+		var path := SFX_DIR + n + ".ogg"
+		if not ResourceLoader.exists(path):
+			continue
+		var st := load(path) as AudioStreamOggVorbis
+		if st == null:
+			continue
+		st.loop = n in LOOPS
+		_streams[n] = st
+
+
+func _setup_buses() -> void:
+	for b: String in ["SFX", "Ambience", "Music", "Voice"]:
+		if AudioServer.get_bus_index(b) == -1:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, b)
+			AudioServer.set_bus_send(i, "Master")
+	var sfx := AudioServer.get_bus_index("SFX")
+	_reverb = AudioEffectReverb.new()
+	_reverb.room_size = 0.85
+	_reverb.damping = 0.4
+	_reverb.wet = 0.0
+	_reverb.dry = 1.0
+	AudioServer.add_bus_effect(sfx, _reverb)
+	_muffle = AudioEffectLowPassFilter.new()
+	_muffle.cutoff_hz = 20000.0
+	AudioServer.add_bus_effect(sfx, _muffle)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), -3.0)
+
+
+## Down in the tunnels every sound rings off the brick.
+func set_underground(on: bool) -> void:
+	if _reverb:
+		create_tween().tween_property(_reverb, "wet", 0.32 if on else 0.0, 1.0)
+
+
+## Hiding (in a locker, a barrel, under a bed): the world goes muffled.
+func set_muffled(on: bool) -> void:
+	if _muffle:
+		create_tween().tween_property(_muffle, "cutoff_hz", 900.0 if on else 20000.0, 0.4)
+
+
+## Tension music: a low drone that swells as he gets closer (0..1), and
+## the drum loop while he is chasing you.
+func set_tension(amount: float, chasing: bool) -> void:
+	if not _streams.has("drone"):
+		return
+	if _drone == null:
+		_drone = _music("drone")
+		_chase = _music("chase")
+	_tension = amount
+	_drone.volume_db = lerpf(-40.0, -9.0, clampf(amount, 0.0, 1.0)) if amount > 0.02 else -60.0
+	if chasing != _chasing:
+		_chasing = chasing
+		var tw := create_tween()
+		tw.tween_property(_chase, "volume_db", -6.0 if chasing else -60.0, 0.4 if chasing else 2.5)
+
+
+func stop_music() -> void:
+	set_underground(false)
+	set_muffled(false)
+	if _drone:
+		_drone.volume_db = -60.0
+		_chase.volume_db = -60.0
+		_chasing = false
+
+
+func _music(name: String) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = _streams.get(name)
+	p.bus = "Music"
+	p.volume_db = -60.0
+	add_child(p)
+	p.play()
+	return p
+
+
+## A footstep on `surface` (sand, grass, wood, metal, water, concrete).
+func step(surface: String, volume_db := 0.0, pitch := 1.0) -> void:
+	var n := "step_%s_%d" % [surface, _rng.randi_range(0, 3)]
+	play(n if _streams.has(n) else "step", volume_db, pitch)
 
 
 func has(name: String) -> bool:
@@ -57,6 +167,7 @@ func voice(id: String, volume_db := 1.0) -> float:
 		return 0.0
 	if _voice == null:
 		_voice = AudioStreamPlayer.new()
+		_voice.bus = "Voice"
 		add_child(_voice)
 	_voice.stream = stream
 	_voice.volume_db = volume_db
@@ -81,6 +192,7 @@ func play(name: String, volume_db := 0.0, pitch := 1.0) -> AudioStreamPlayer:
 	p.stream = _streams[name]
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
+	p.bus = "SFX"
 	add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
@@ -99,6 +211,7 @@ func play_3d(name: String, pos: Vector3, volume_db := 0.0, pitch := 1.0, max_dis
 	p.pitch_scale = pitch
 	p.unit_size = 6.0
 	p.max_distance = max_distance
+	p.bus = "SFX"
 	scene.add_child(p)
 	p.global_position = pos
 	p.play()
@@ -114,11 +227,13 @@ func make_loop(name: String, parent: Node, volume_db := 0.0) -> Node:
 		p3.max_distance = 70.0
 		p3.volume_db = volume_db
 		p3.stream = _streams.get(name)
+		p3.bus = "SFX"
 		p = p3
 	else:
 		var p2 := AudioStreamPlayer.new()
 		p2.volume_db = volume_db
 		p2.stream = _streams.get(name)
+		p2.bus = "Ambience" if name in ["ambient", "sewer", "wind"] else "SFX"
 		p = p2
 	parent.add_child(p)
 	return p

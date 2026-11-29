@@ -32,6 +32,7 @@ var _t := 0.0
 
 func _ready() -> void:
 	get_tree().paused = false
+	Sfx.stop_music()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 

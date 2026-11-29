@@ -148,6 +148,25 @@ func is_open(x: int, z: int) -> bool:
 	return x >= 0 and z >= 0 and x < W and z < D and tiles[z][x]
 
 
+## Steel grating on the walkway, sloshing water in the channel, concrete
+## elsewhere.
+func surface_at(p: Vector3) -> String:
+	if p.y > Y + 0.1:
+		return "metal"
+	var x := int((p.x - ORIGIN.x) / TILE)
+	var z := int((p.z - ORIGIN.z) / TILE)
+	if not is_open(x, z):
+		return "concrete"
+	var ns := is_open(x, z - 1) and is_open(x, z + 1) and not is_open(x - 1, z) and not is_open(x + 1, z)
+	var ew := is_open(x - 1, z) and is_open(x + 1, z) and not is_open(x, z - 1) and not is_open(x, z + 1)
+	if not (ns or ew):
+		return "concrete"
+	var c := tile_center(x, z)
+	var side := 1.0 if (z / 2 + x / 2) % 2 == 0 else -1.0
+	var off := (p.x - c.x) if ns else (p.z - c.z)
+	return "water" if absf(off + side * 0.2) < 0.55 else "concrete"
+
+
 ## True if `p` is inside the tunnels' footprint (any depth below the surface).
 func contains(p: Vector3) -> bool:
 	return p.y < Y + 12.0 and p.y > Y - 6.0 and p.x > ORIGIN.x - 2.0 and p.x < ORIGIN.x + W * TILE + 2.0 \

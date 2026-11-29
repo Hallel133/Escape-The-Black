@@ -50,6 +50,8 @@ var _roar_t := 0.0
 var _lunge_t := 0.0
 ## Following you down (or up) a sewer shaft: which one, and how long he has
 ## been at its mouth.
+var _step_t := 0.0
+var _voice_t := 3.0
 var _follow := ""
 var _follow_t := 0.0
 var _follow_repath := 0.0
@@ -451,6 +453,7 @@ func _move(delta: float) -> void:
 
 
 func _animate(delta: float) -> void:
+	_sounds(delta)
 	if anim == null:
 		return
 	_attacking -= delta
@@ -485,6 +488,24 @@ func act(name: String, speed := 1.0) -> void:
 	_current_anim = ""
 	_attacking = 0.0
 	_play(name, speed)
+
+
+## Heavy footfalls, grunts while he runs at you, sniffing while he searches.
+func _sounds(delta: float) -> void:
+	var moving := Vector2(velocity.x, velocity.z).length()
+	var head := global_position + Vector3.UP * 1.6
+	if moving > 0.4:
+		_step_t -= delta * moving / 1.4
+		if _step_t <= 0.0:
+			_step_t = 1.0
+			Sfx.play_3d("cave_step", global_position, -6.0 if moving < 3.4 else 1.0, randf_range(0.85, 1.05), 35.0)
+	_voice_t -= delta
+	if _voice_t <= 0.0:
+		_voice_t = randf_range(2.0, 4.0)
+		if state == State.CHASE and _roar_t <= 0.0:
+			Sfx.play_3d("grunt", head, 0.0, randf_range(0.85, 1.1), 30.0)
+		elif state == State.SEARCH or state == State.INVESTIGATE:
+			Sfx.play_3d("sniff", head, -2.0, randf_range(0.9, 1.1), 18.0)
 
 
 ## Plays a one-shot animation over the AI's choice for `seconds`.
