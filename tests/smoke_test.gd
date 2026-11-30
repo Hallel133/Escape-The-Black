@@ -429,37 +429,55 @@ func _run() -> void:
 	check(GameState.health == GameState.MAX_HEALTH and not player.knocked_down, "a normal jump doesn't hurt")
 
 	print("Falling")
+	# Somewhere under open sky (no roof, branch or shelter over it).
+	var drop_at := flat
+	var space := player.get_world_3d().direct_space_state
+	for k in 24:
+		var c := island.ground_v(Island.CIRCLE + Vector2(6, 5) + Vector2(4.0 * (k % 6), 4.0 * (k / 6))) + Vector3(0, 0.1, 0)
+		var clear := island.surface_at(c) != "water"
+		for o in [Vector3.ZERO, Vector3(0.7, 0, 0), Vector3(-0.7, 0, 0), Vector3(0, 0, 0.7), Vector3(0, 0, -0.7)]:
+			var q := PhysicsRayQueryParameters3D.create(c + o + Vector3(0, 14, 0), c + o + Vector3(0, -1, 0), player.collision_mask)
+			var hit := space.intersect_ray(q)
+			clear = clear and hit and absf(hit.position.y - c.y) < 0.5
+		if clear:
+			drop_at = c
+			break
 	var hits := [0]
 	var count_hits := func(_v, c): if c < 0: hits[0] += 1
 	GameState.health_changed.connect(count_hits)
-	player.teleport_to(flat + Vector3(0, 7.0, 0))
+	player.teleport_to(drop_at + Vector3(0, 7.0, 0))
 	t = 0.0
 	while not player.knocked_down and t < 3.0:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 	await seconds(0.4)
 	check(player.knocked_down and player.input_locked and player.head.position.y < 0.8, "a hard landing knocks you down (head at %.2f m)" % player.head.position.y)
-	check(GameState.health == GameState.MAX_HEALTH - 1 and hits[0] == 1, "a fall costs exactly a quarter heart, once (%d, %d hits)" % [GameState.health, hits[0]])
+	var lost := GameState.MAX_HEALTH - GameState.health
+	check(lost >= 9 and lost <= 13 and hits[0] == 1, "a 7 m fall costs about three hearts, once (%d quarters, %d hits)" % [lost, hits[0]])
 	await seconds(1.0)
 	check(player.knocked_down, "you stay down for a moment")
 	t = 0.0
-	while player.knocked_down and t < 4.0:
+	while player.knocked_down and t < 7.0:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 	check(not player.knocked_down and not player.input_locked and absf(player.head.position.y - Player.STAND_EYE) < 0.05, "then you get up and can move again")
-	GameState.set_health(1)
+	GameState.set_health(GameState.MAX_HEALTH)
 	hits[0] = 0
-	player.teleport_to(flat + Vector3(0, 9.0, 0))
-	await seconds(3.5)
-	check(GameState.health == 1 and hits[0] == 0, "a fall can't kill you (%d)" % GameState.health)
+	player.teleport_to(drop_at + Vector3(0, 2.6, 0))
+	await seconds(2.5)
+	check(GameState.MAX_HEALTH - GameState.health <= 1 and hits[0] <= 1, "a 2.5 m drop is a scratch at most (%d)" % (GameState.MAX_HEALTH - GameState.health))
+	check(Survival.fall_damage(2.0) == 0 and Survival.fall_damage(5.0) >= 4 and Survival.fall_damage(9.0) > Survival.fall_damage(7.0), "damage grows with the height")
+	check(Survival.fall_damage(12.0) >= GameState.MAX_HEALTH and Survival.fall_damage(9.0, "tower") < GameState.MAX_HEALTH, "from above ~10 m a fall kills")
+	check(Survival.fall_damage(7.0, "sand") < Survival.fall_damage(7.0) and Survival.fall_damage(7.0, "grass", true) < Survival.fall_damage(7.0) and Survival.fall_damage(20.0, "water") == 0, "sand and bent knees soften it; water catches you")
+	GameState.set_health(GameState.MAX_HEALTH)
 	GameState.health_changed.disconnect(count_hits)
 	t = 0.0
-	while player.knocked_down and t < 4.0:
+	while player.knocked_down and t < 7.0:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
-	player.teleport_to(flat + Vector3(0, 9.0, 0))
+	player.teleport_to(drop_at + Vector3(0, 9.0, 0))
 	await seconds(0.6)
-	player.teleport_to(flat)
+	player.teleport_to(drop_at)
 	check(not player.knocked_down and not player.input_locked, "being moved (caught) mid-fall cancels the fall animation")
 
 	print("Roofs")
@@ -654,12 +672,14 @@ func _sewer(island: Island, player: Player, caveman: Caveman) -> void:
 	await g.interact(player)
 	check(g.opened, "the crowbar pries the grate open")
 	# Down the shaft into the tunnels.
+	GameState.set_health(GameState.MAX_HEALTH)
 	g.interact(player)
 	var t := await _until(func(): return island.level_of(player.global_position) == 1 and not player.climbing, 15.0)
 	check(island.level_of(player.global_position) == 1 and not player.climbing, "climbing down the grate takes you into the sewer (%.1f s)" % t)
 	await seconds(0.6)
 	check(player.is_on_floor() and player.global_position.y > Underground.Y - 0.5 and island.allowed(player.global_position), "you stand on the tunnel floor, inside the barrier")
 	check(main.level == 1, "the sewer's own mood and sound")
+	check(GameState.health == GameState.MAX_HEALTH and not player.knocked_down, "climbing down a deep shaft isn't a fall (%d)" % GameState.health)
 	# He heard the grate: he follows you down.
 	caveman.reset_to(g.global_position + Vector3(4.0, 0.0, 4.0))
 	caveman.state = Caveman.State.SEARCH

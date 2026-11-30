@@ -6,6 +6,9 @@ signal held_changed(item_id: String)
 signal pocket_changed(item_id: String)
 ## Emitted when touching down after a fall, with the downward speed (m/s).
 signal landed(speed: float)
+## A landing after a drop: how far you fell (from the highest point of the
+## fall to where you landed) and how fast you hit the ground.
+signal fell(height: float, speed: float)
 
 const WALK_SPEED := 3.3
 const CROUCH_SPEED := 1.7
@@ -72,6 +75,8 @@ var _walk_id := 0
 var actions: PlayerActions
 ## Knocked down by a hard landing (lying on the ground, then getting up).
 var knocked_down := false
+## The highest point since you last stood on the ground (fall height).
+var _apex_y := 0.0
 var _coyote := 0.0
 ## Field of view (the jumpscare pulls it in); the fall widens it from here.
 var view_fov := 72.0
@@ -182,10 +187,14 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if riding:
 		_follow_ride()
+		_apex_y = global_position.y
 		return
 	_update_focus()
 	if input_locked or get_tree().paused:
 		velocity = Vector3.ZERO
+		# Climbing, hiding, cutscenes: being carried down isn't falling.
+		if not get_tree().paused:
+			_apex_y = global_position.y
 		return
 	if acting:
 		# Doing something with your hands: stand still (gravity still works).
@@ -200,6 +209,7 @@ func _physics_process(delta: float) -> void:
 	if hidden_in:
 		_eye = lerpf(_eye, hidden_in.cam_height, 10.0 * delta)
 		head.position.y = _eye
+		_apex_y = global_position.y
 		return
 
 	if Input.is_action_just_pressed("drop"):
@@ -248,15 +258,22 @@ func _physics_process(delta: float) -> void:
 		Sfx.play("step", -12.0, 0.8)
 		NoiseBus.emit_noise(global_position, 0.35, "player")
 	var fall_speed := -velocity.y
+	if airborne:
+		_apex_y = maxf(_apex_y, global_position.y)
 	move_and_slide()
 	if airborne and is_on_floor() and fall_speed > 3.0:
 		# Landing: the head dips with the impact, and hard landings knock you down.
+		var height := maxf(0.0, _apex_y - global_position.y)
+		_apex_y = global_position.y
 		_land_dip = clampf(fall_speed * 0.018, 0.04, 0.22)
 		Sfx.play("step", lerpf(-12.0, -2.0, clampf(fall_speed / 14.0, 0.0, 1.0)), 0.75)
 		landed.emit(fall_speed)
+		fell.emit(height, fall_speed)
 		if fall_speed > HARD_LANDING:
-			fall_down()
+			fall_down(clampf((height - 2.0) / 8.0, 0.0, 1.0))
 			return
+	elif is_on_floor():
+		_apex_y = global_position.y
 
 	# The island's barrier: stay out of deep water and off the open sea. It
 	# checks the position itself, so jumping can't get you past it either.
@@ -384,8 +401,10 @@ func walk_to(to: Vector3, speed := 2.2) -> void:
 
 
 ## Hard landing: you crash to the ground, lie there a moment, then get up.
-## Controls come back when you are standing again (a catch cancels it).
-func fall_down() -> void:
+## The worse the fall (`severity` 0..1), the harder you hit and the longer
+## you lie there before you can drag yourself up. Controls come back when
+## you are standing again (a catch cancels it).
+func fall_down(severity := 0.0) -> void:
 	if knocked_down:
 		return
 	_climb_id += 1
@@ -394,21 +413,30 @@ func fall_down() -> void:
 	input_locked = true
 	velocity = Vector3.ZERO
 	crouching = false
-	Sfx.play("drop", -2.0, 0.55)  # the thud; losing health has its own sound
+	Sfx.play("drop", lerpf(-2.0, 6.0, severity), lerpf(0.55, 0.42, severity))  # the thud; losing health has its own sound
+	if severity > 0.35:
+		Sfx.play("fix", -2.0 + severity * 4.0, 0.5)  # something cracks
 	var down := create_tween().set_parallel(true)
-	down.tween_property(head, "position:y", 0.35, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	down.tween_property(camera, "rotation:z", 0.55, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	down.tween_property(camera, "rotation:x", 0.15, 0.28)
-	down.tween_property(camera, "fov", 72.0, 0.28)
-	await _game_time(1.25)
+	down.tween_property(head, "position:y", lerpf(0.35, 0.2, severity), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	down.tween_property(camera, "rotation:z", lerpf(0.55, 1.1, severity), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	down.tween_property(camera, "rotation:x", lerpf(0.15, 0.4, severity), 0.24)
+	down.tween_property(camera, "fov", 72.0, 0.24)
+	# A jolt through the view as you hit.
+	var jolt := create_tween()
+	for i in 6:
+		var a := 0.06 * (1.0 + severity * 2.0) * (1.0 - i / 6.0)
+		jolt.tween_property(camera, "v_offset", randf_range(-a, a), 0.035)
+	jolt.tween_property(camera, "v_offset", 0.0, 0.05)
+	await _game_time(1.25 + severity * 2.2)
 	if id != _climb_id:
 		return
-	Sfx.play("breath", -8.0, 1.1)
+	Sfx.play("breath", -8.0 + severity * 4.0, 1.1 - severity * 0.2)
+	var rise := 1.2 + severity * 1.0
 	var up := create_tween().set_parallel(true)
-	up.tween_property(head, "position:y", STAND_EYE, 1.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	up.tween_property(camera, "rotation:z", 0.0, 1.0).set_trans(Tween.TRANS_SINE)
-	up.tween_property(camera, "rotation:x", 0.0, 1.0).set_trans(Tween.TRANS_SINE)
-	await _game_time(1.25)
+	up.tween_property(head, "position:y", STAND_EYE, rise).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	up.tween_property(camera, "rotation:z", 0.0, rise - 0.2).set_trans(Tween.TRANS_SINE)
+	up.tween_property(camera, "rotation:x", 0.0, rise - 0.2).set_trans(Tween.TRANS_SINE)
+	await _game_time(rise + 0.05)
 	if id != _climb_id:
 		return
 	_eye = STAND_EYE
@@ -740,6 +768,7 @@ func climb(points: Array[Vector3], face_yaw: float) -> void:
 	head.position = Vector3(0, STAND_EYE, 0)
 	_eye = STAND_EYE
 	_last_safe = global_position
+	_apex_y = global_position.y
 	climbing = false
 	input_locked = false
 
@@ -760,6 +789,7 @@ func teleport_to(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	global_position = pos
 	_last_safe = pos
+	_apex_y = pos.y
 
 
 func respawn(pos: Vector3, yaw: float) -> void:
