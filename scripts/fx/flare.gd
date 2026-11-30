@@ -64,9 +64,13 @@ func _impact(collider: Object, at: Vector3, normal: Vector3) -> void:
 	_trail.emitting = false
 	_core.visible = false
 	if collider is Caveman:
-		(collider as Caveman).stun()
+		(collider as Caveman).stun(velocity)
 	else:
 		GameState.say("Missed. The flare bursts against the %s." % ("ground" if normal.y > 0.6 else "trees"))
+		# Close enough to sting: he flinches from the burst.
+		var cm := get_tree().get_first_node_in_group("caveman") as Caveman
+		if cm and cm.global_position.distance_to(at) < 3.5:
+			cm.flinch()
 	hit.emit(collider, at)
 	Sfx.play_3d("flare_pop", at, 4.0, randf_range(0.9, 1.1), 90.0)
 	NoiseBus.emit_noise(at, 1.0, "flare")

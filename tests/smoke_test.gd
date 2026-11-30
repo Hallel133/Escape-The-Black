@@ -157,8 +157,35 @@ func _run() -> void:
 	caveman.reset_to(island.far_waypoint(player.global_position))
 
 	print("Stun")
-	caveman.stun()
+	GameState.debug.god = true
+	caveman.enabled = true
+	var head_i := caveman.skeleton.find_bone("head")
+	var head_y0 := (caveman.skeleton.global_transform * caveman.skeleton.get_bone_global_pose(head_i)).origin.y
+	caveman.stun(Vector3(1, 0, 0))
 	check(caveman.state == Caveman.State.STUNNED, "flare stuns him")
+	check(caveman.ragdoll != null and caveman.ragdoll.is_limp, "he goes limp: his body is a ragdoll now")
+	await seconds(2.0)
+	var head_b := caveman.ragdoll.body("head")
+	check(head_b.global_position.y < head_y0 - 0.7, "he crumples to the ground (head %.2f m -> %.2f m)" % [head_y0, head_b.global_position.y])
+	var lowest := INF
+	for pb: PhysicalBone3D in caveman.ragdoll.bones.values():
+		lowest = minf(lowest, pb.global_position.y)
+	check(lowest > caveman.global_position.y - 0.4, "and lies on the ground, not through it (%.2f vs %.2f)" % [lowest, caveman.global_position.y])
+	caveman._stun_t = Caveman.GET_UP_TIME + 1.0
+	await seconds(1.8)
+	check(not caveman.ragdoll.is_limp and caveman.state == Caveman.State.STUNNED, "he drags himself onto his knees, dazed")
+	var up_t := await _until(func(): return caveman.state != Caveman.State.STUNNED, 6.0)
+	check(caveman.state == Caveman.State.SEARCH and up_t > 1.0, "then he gets up (%.1f s) and hunts again" % up_t)
+	caveman.reset_to(player.global_position + Vector3(4.0, 0, 0))
+	caveman._last_seen = player.global_position
+	caveman._since_seen = 0.0
+	caveman._enter(Caveman.State.CHASE)
+	await seconds(1.2)
+	check(caveman._look.influence > 0.5, "chasing, his head turns to you (%.2f)" % caveman._look.influence)
+	caveman.flinch()
+	check(caveman._current_anim == "hit_react", "a burst right by him makes him flinch")
+	GameState.debug.god = false
+	caveman.reset_to(island.far_waypoint(player.global_position))
 	caveman.enabled = false
 
 	print("Tower ladder")
@@ -694,6 +721,11 @@ func _sewer(island: Island, player: Player, caveman: Caveman) -> void:
 	player.set_held("crowbar")
 	await g.interact(player)
 	check(g.opened, "the crowbar pries the grate open")
+	await seconds(2.5)
+	var lid := g.cover()
+	var lid_off := Vector2(lid.global_position.x - g.global_position.x, lid.global_position.z - g.global_position.z).length()
+	check(lid is RigidBody3D and lid_off > 0.6 and lid.global_position.y > g.global_position.y - 0.3, "the iron lid flips off and lands beside the hole (%.1f m away)" % lid_off)
+	check((lid as RigidBody3D).sleeping or (lid as RigidBody3D).linear_velocity.length() < 0.3, "and settles there")
 	# Down the shaft into the tunnels.
 	GameState.set_health(GameState.MAX_HEALTH)
 	g.interact(player)
@@ -708,8 +740,11 @@ func _sewer(island: Island, player: Player, caveman: Caveman) -> void:
 	caveman.state = Caveman.State.SEARCH
 	caveman.enabled = true
 	GameState.debug.god = true
-	t = await _until(func(): return island.level_of(caveman.global_position) == 1, 30.0)
-	check(island.level_of(caveman.global_position) == 1, "he follows you down the shaft (%.1f s)" % t)
+	t = await _until(func(): return caveman.crossing, 30.0)
+	check(caveman.crossing, "he goes to the hole to come after you (%.1f s)" % t)
+	var climb_dt := await _until(func(): return not caveman.crossing, 20.0)
+	check(island.level_of(caveman.global_position) == 1, "he follows you down the shaft")
+	check(climb_dt > 3.0 and caveman.global_position.distance_to(ug_foot(island, "grate")) < 0.6, "crouching in and climbing down the rungs takes him time (%.1f s), it isn't a teleport" % climb_dt)
 	# Out along the tunnel and up onto the other island.
 	var ladder: SewerLadder = null
 	for c in ug.get_children():
@@ -809,6 +844,10 @@ func _key(code: int) -> void:
 		ev.keycode = code
 		ev.pressed = pressed
 		Input.parse_input_event(ev)
+
+
+func ug_foot(island: Island, shaft: String) -> Vector3:
+	return island.underground.shafts[shaft].foot
 
 
 ## Game time until the player's current climb ends.

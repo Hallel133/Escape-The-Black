@@ -121,20 +121,67 @@ func open_up() -> void:
 		return
 	opened = true
 	_hole.visible = true
-	var tw := create_tween()
 	if kind == "toilet":
-		tw.tween_property(_cover, "position", Vector3(1.0, 0, 0.2), 0.7).set_trans(Tween.TRANS_QUAD)
-		tw.parallel().tween_property(_cover, "rotation:y", 0.5, 0.7)
+		# Levered off its base: it slides away over the tiles (and may tip).
+		var box := BoxShape3D.new()
+		box.size = Vector3(0.48, 0.8, 0.66)
+		_make_physical(Vector3(2.7, 0.2, 0.5), Vector3(0, 2.0, 0), 32.0, box, Vector3(0, 0.4, -0.05), 0.45)
 		Sfx.play_3d("scrape", global_position, 4.0, 0.8)
 		GameState.say("The toilet grinds aside. Beneath it: a hole, and rungs going down into the dark.")
-	else:
-		tw.tween_property(_cover, "position", Vector3(1.05, 0.0, 0.35), 0.6).set_trans(Tween.TRANS_QUAD)
-		tw.parallel().tween_property(_cover, "rotation:z", 0.12, 0.6)
+	elif kind == "grate":
+		# Wrenched up out of its ring: the heavy iron lid flips over and
+		# clangs down beside the hole.
+		# A 16-sided convex disc (steadier on the terrain than a cylinder).
+		var disc := ConvexPolygonShape3D.new()
+		var pts := PackedVector3Array()
+		for k in 16:
+			var a := TAU * k / 16.0
+			pts.append(Vector3(cos(a) * 0.6, -0.035, sin(a) * 0.6))
+			pts.append(Vector3(cos(a) * 0.6, 0.035, sin(a) * 0.6))
+		disc.points = pts
+		_make_physical(Vector3(3.2, 2.2, 0.3), Vector3(0, 0, -3.0), 45.0, disc, Vector3(0, 0.04, 0), 0.8)
 		Sfx.play_3d("scrape", global_position, 4.0, 1.1)
+		get_tree().create_timer(0.55).timeout.connect(func(): Sfx.play_3d("hammer_hit", global_position + Vector3(1.0, 0, 0), 6.0, 0.55, 40.0))
 		GameState.say("The grate screeches aside. Cold, rotten air breathes up out of the shaft.")
 	Sfx.play_3d("drop", global_position, 2.0, 0.6)
 	NoiseBus.emit_noise(global_position, 1.6, "player")
 	GameState.mark_activity(global_position)
+
+
+## The cover becomes a real body: `push` (local, m/s) and `spin` (rad/s)
+## send it off, then it falls, rolls, slides and settles by itself. You and
+## he bump into it where it ends up.
+func _make_physical(push: Vector3, spin: Vector3, mass: float, shape: Shape3D, shape_pos: Vector3, friction: float) -> void:
+	var body := RigidBody3D.new()
+	body.name = "Cover"
+	body.mass = mass
+	body.collision_layer = GameState.L_WORLD
+	body.collision_mask = GameState.L_WORLD | GameState.L_ROOF
+	body.continuous_cd = true
+	var pm := PhysicsMaterial.new()
+	pm.friction = friction
+	pm.bounce = 0.08
+	pm.rough = true
+	body.physics_material_override = pm
+	body.angular_damp = 1.0
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.position = shape_pos
+	body.add_child(cs)
+	var xf := _cover.transform
+	add_child(body)
+	body.transform = xf.translated_local(Vector3(0, 0.05, 0))
+	remove_child(_cover)
+	body.add_child(_cover)
+	_cover.transform = Transform3D.IDENTITY
+	_cover = body
+	body.linear_velocity = global_basis * push
+	body.angular_velocity = global_basis * spin
+
+
+## Where the cover is (it is a physics body once it has been opened).
+func cover() -> Node3D:
+	return _cover
 
 
 ## From where you stand, step to the edge and climb down into the hole.

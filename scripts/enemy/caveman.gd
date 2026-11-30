@@ -56,6 +56,25 @@ var _follow := ""
 var _follow_t := 0.0
 var _follow_repath := 0.0
 
+## His body: the skeleton, a ragdoll (a flare hit drops him for real), and
+## his head turning to whatever he is after.
+const MASSES := {"hips": 22.0, "spine": 14.0, "chest": 18.0, "neck": 4.0, "head": 5.0,
+	"upperarm.L": 5.0, "upperarm.R": 5.0, "forearm.L": 3.0, "forearm.R": 3.0, "hand.L": 1.2, "hand.R": 4.0,
+	"thigh.L": 12.0, "thigh.R": 12.0, "shin.L": 6.0, "shin.R": 6.0, "foot.L": 1.6, "foot.R": 1.6}
+## Seconds he lies where the flare dropped him before he drags himself up
+## onto his knees (then the rest of the stun he is dazed there).
+const LIMP_TIME := 2.8
+const GET_UP_TIME := 1.9
+var skeleton: Skeleton3D
+var ragdoll: Ragdoll
+var _look: LookAtModifier3D
+var _look_at: Node3D
+var _limp_t := 0.0
+var _getting_up := 0.0
+## Climbing through a sewer shaft (the climb drives him, not the AI).
+var crossing := false
+var _cross_id := 0
+
 
 func _ready() -> void:
 	add_to_group("caveman")
@@ -73,6 +92,11 @@ func _ready() -> void:
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_play("idle")
+	var skels := model.find_children("*", "Skeleton3D", true, false)
+	if not skels.is_empty():
+		skeleton = skels[0] as Skeleton3D
+		_setup_look()
+		ragdoll = Ragdoll.attach(skeleton, MASSES)
 	# Faint red glow from the eyes, so you can spot him in the dark.
 	_eyes = OmniLight3D.new()
 	_eyes.light_color = Color(1.0, 0.1, 0.05)
@@ -100,6 +124,12 @@ func setup(p: Player, points: Array[Vector3]) -> void:
 
 
 func reset_to(pos: Vector3) -> void:
+	_cross_id += 1
+	crossing = false
+	_getting_up = 0.0
+	_limp_t = 0.0
+	if ragdoll:
+		ragdoll.stop()
 	global_position = pos
 	velocity = Vector3.ZERO
 	_since_seen = 99.0
@@ -111,11 +141,32 @@ func reset_to(pos: Vector3) -> void:
 	_enter(State.PATROL)
 
 
-func stun() -> void:
+## A flare hit: he goes down hard (the ragdoll takes him the way the shot
+## was going), lies there, struggles onto his knees, and in the end gets up.
+func stun(push := Vector3.ZERO) -> void:
+	if crossing:
+		return
 	_stun_t = GameState.by_difficulty(25.0, 20.0, 14.0, 7.0)
+	_getting_up = 0.0
 	_enter(State.STUNNED)
 	Sfx.play_3d("stun", global_position, 4.0)
+	Sfx.play_3d("roar", global_position + Vector3.UP * 1.6, -2.0, 1.25, 40.0)
 	GameState.say("Direct hit! He's down - RUN!")
+	if ragdoll:
+		var dir := push
+		dir.y = 0.0
+		if dir.length() < 0.01:
+			dir = -model.global_basis.z
+		ragdoll.go_limp(dir.normalized() * 3.2 + Vector3.UP * 0.6, "chest")
+		_limp_t = LIMP_TIME
+
+
+## Something burst right by him (a flare that missed): he flinches back.
+func flinch() -> void:
+	if crossing or state == State.STUNNED or _attacking > 0.0:
+		return
+	_lock_anim("hit_react", 0.6)
+	Sfx.play_3d("growl", global_position + Vector3.UP * 1.6, 2.0, 1.15, 40.0)
 
 
 # --- tuning ----------------------------------------------------------------
@@ -220,6 +271,9 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		_play("idle")
 		return
+	_update_look(delta)
+	if crossing:
+		return
 	_say_t -= delta
 	_roar_t -= delta
 	_lunge_t -= delta
@@ -262,9 +316,22 @@ func _physics_process(delta: float) -> void:
 				_enter(State.PATROL)
 		State.STUNNED:
 			_stun_t -= delta
-			if _stun_t <= 0.0:
+			if ragdoll and ragdoll.is_limp:
+				# Keep his feet (the capsule) under the body where it fell.
+				var r := ragdoll.root_position()
+				global_position.x = r.x
+				global_position.z = r.z
+				_limp_t -= delta
+				if (_limp_t <= 0.0 or _stun_t < GET_UP_TIME + 1.2) and not ragdoll.is_recovering():
+					_to_knees()
+			if _getting_up > 0.0:
+				_getting_up -= delta
+				if _getting_up <= 0.0:
+					_enter(State.SEARCH)
+			elif _stun_t <= 0.0 and not (ragdoll and ragdoll.is_limp):
 				GameState.say("You hear him get back up...")
-				_enter(State.SEARCH)
+				_getting_up = GET_UP_TIME
+				_lock_anim("get_up", GET_UP_TIME)
 
 	_move(delta)
 	_animate(delta)
@@ -362,22 +429,202 @@ func _shaft_mouth(name: String, level: int) -> Vector3:
 	return e.global_position if e else global_position
 
 
-## Climbs through the shaft to the other end and carries on hunting there.
+## Climbs through the shaft to the other end and carries on hunting there:
+## down, he wrenches the cover off if it is shut, crouches at the hole,
+## lowers himself in and climbs down the rungs to the tunnel floor; up, he
+## climbs the rungs, shoves the cover off from below and hauls himself out.
 func _cross(name: String, from_level: int) -> void:
 	var island := _island()
-	var to: Vector3
-	if from_level == 1:
-		var e: SewerEntrance = island.shaft_exits[name]
-		e.open_up()
-		to = e.out_path()[-1]
-	else:
-		to = island.underground.shafts[name].foot
-	global_position = to
+	var e: SewerEntrance = island.shaft_exits.get(name)
+	var s: Dictionary = island.underground.shafts[name]
+	if e == null:
+		return
+	_cross_id += 1
+	var id := _cross_id
+	crossing = true
 	velocity = Vector3.ZERO
 	_follow = ""
+	if from_level != 1:
+		var mouth := e.global_position
+		_face(mouth)
+		if not e.opened:
+			_lock_anim("grab", 1.0)
+			if not await _hold(0.7, id):
+				return
+			e.open_up()
+		var side := global_position - mouth
+		side.y = 0.0
+		var edge := mouth + (side.normalized() if side.length() > 0.1 else Vector3.BACK) * 0.5
+		edge.y = mouth.y + 0.05
+		_play_anim("walk", 0.8)
+		if not await _slide(edge, 0.5, id):
+			return
+		_face(mouth)
+		_play_anim("crouch_enter", 1.0)
+		Sfx.play_3d("grunt", mouth + Vector3.UP, 0.0, 0.8, 30.0)
+		if not await _hold(0.7, id):
+			return
+		# Into the hole and down the rungs under the rim, out of sight.
+		_play_anim("climb", -1.1)
+		Sfx.play_3d("cave_step", mouth, -2.0, 0.7, 30.0)
+		if not await _slide(mouth + Vector3(0, -2.4, 0), 1.4, id):
+			return
+		# Down the shaft in the tunnels, rung by rung.
+		global_position = s.high
+		rotation.y = float(s.yaw) + PI
+		var drop: float = (s.high as Vector3).distance_to(s.foot)
+		if not await _slide(s.foot, drop / 1.5, id, true):
+			return
+	else:
+		rotation.y = float(s.yaw) + PI
+		_play_anim("walk", 0.8)
+		if not await _slide(s.foot, 0.4, id):
+			return
+		_play_anim("climb", 1.1)
+		var rise: float = (s.foot as Vector3).distance_to(s.high)
+		if not await _slide(s.high, rise / 1.4, id, true):
+			return
+		var out := e.out_path()
+		global_position = out[0]
+		rotation.y = e.out_yaw()
+		e.open_up()
+		if not await _slide(out[1], 1.0, id):
+			return
+		_play_anim("walk", 0.9)
+		if not await _slide(out[2], 0.7, id):
+			return
+	crossing = false
+	_current_anim = ""
 	_last_seen = player.global_position
-	Sfx.play_3d("growl", to + Vector3.UP * 1.6, 6.0, 0.8, 50.0)
+	Sfx.play_3d("growl", global_position + Vector3.UP * 1.6, 6.0, 0.8, 50.0)
 	_enter(State.SEARCH)
+
+
+## Moves him straight to `to` over `seconds` of game time (a climb is not
+## walking: no navmesh, no collisions). False if the climb was cancelled.
+func _slide(to: Vector3, seconds: float, id: int, rungs := false) -> bool:
+	var from := global_position
+	var t := 0.0
+	var clank := 0.0
+	while t < seconds:
+		await get_tree().physics_frame
+		if id != _cross_id or not is_inside_tree():
+			return false
+		if get_tree().paused:
+			continue
+		var d := get_physics_process_delta_time()
+		t = minf(seconds, t + d)
+		global_position = from.lerp(to, t / seconds)
+		if rungs:
+			clank -= d
+			if clank <= 0.0:
+				clank = 0.55
+				Sfx.play_3d("step_metal_%d" % (randi() % 4), global_position + Vector3.UP * 0.5, -4.0, 0.75, 25.0)
+	return true
+
+
+## Waits `seconds` of game time. False if the climb was cancelled.
+func _hold(seconds: float, id: int) -> bool:
+	var t := 0.0
+	while t < seconds:
+		await get_tree().physics_frame
+		if id != _cross_id or not is_inside_tree():
+			return false
+		if not get_tree().paused:
+			t += get_physics_process_delta_time()
+	return true
+
+
+func _face(p: Vector3) -> void:
+	var d := p - global_position
+	if Vector2(d.x, d.z).length() > 0.05:
+		rotation.y = atan2(d.x, d.z)
+
+
+## Plays an animation outright (negative speed: backwards, from its end).
+func _play_anim(name: String, speed := 1.0) -> void:
+	if anim == null or not anim.has_animation(name):
+		return
+	_current_anim = name
+	_attacking = 0.0
+	anim.speed_scale = 1.0
+	anim.play(name, 0.25, speed, speed < 0.0)
+
+
+## The ragdoll has settled: he drags himself up onto his knees, facing the
+## way his head lay, and stays there dazed (the "stunned" pose).
+func _to_knees() -> void:
+	var r := ragdoll.root_position()
+	var head := ragdoll.body("head")
+	if head:
+		var d := head.global_position - r
+		d.y = 0.0
+		if d.length() > 0.2:
+			rotation.y = atan2(d.x, d.z)
+	global_position.x = r.x
+	global_position.z = r.z
+	model.rotation = Vector3.ZERO
+	_current_anim = ""
+	_attacking = 0.0
+	_play("stunned")
+	Sfx.play_3d("monster_breath", r + Vector3.UP * 0.6, 0.0, 0.8, 25.0)
+	ragdoll.recover(1.2)
+
+
+## The head turns to the one he is after (the modifier blends in and out).
+func _setup_look() -> void:
+	var head := skeleton.find_bone("head")
+	if head == -1:
+		return
+	_look_at = Node3D.new()
+	_look_at.name = "LookTarget"
+	_look_at.top_level = true
+	add_child(_look_at)
+	_look = LookAtModifier3D.new()
+	_look.name = "HeadLook"
+	_look.bone_name = "head"
+	var rest := skeleton.get_bone_global_rest(head).basis
+	_look.forward_axis = _bone_axis(rest, Vector3(0, 0, 1))
+	var up_axis := 0
+	var best := -1.0
+	for a in 3:
+		var w := absf(rest[a].normalized().dot(Vector3.UP))
+		if w > best:
+			best = w
+			up_axis = a
+	_look.primary_rotation_axis = up_axis
+	_look.use_angle_limitation = true
+	_look.symmetry_limitation = true
+	_look.primary_limit_angle = deg_to_rad(140.0)
+	_look.secondary_limit_angle = deg_to_rad(70.0)
+	_look.duration = 0.3
+	_look.influence = 0.0
+	skeleton.add_child(_look)
+	_look.target_node = _look.get_path_to(_look_at)
+
+
+## The bone axis (in its rest space) that points most along `dir`.
+func _bone_axis(rest: Basis, dir: Vector3) -> int:
+	var best := -2.0
+	var axis := 0
+	for a in 3:
+		for sgn in [1.0, -1.0]:
+			var w: float = (rest[a].normalized() * sgn).dot(dir)
+			if w > best:
+				best = w
+				axis = a * 2 + (0 if sgn > 0.0 else 1)
+	return axis
+
+
+func _update_look(delta: float) -> void:
+	if _look == null:
+		return
+	var want := 0.0
+	if player and not crossing and state != State.STUNNED and _attacking <= 0.0 \
+			and (state == State.CHASE or _since_seen < 2.5):
+		want = 0.9
+		_look_at.global_position = player.camera.global_position
+	_look.influence = move_toward(_look.influence, want, delta * 2.0)
 
 
 func _catch() -> void:

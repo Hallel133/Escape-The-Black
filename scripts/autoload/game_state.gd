@@ -23,6 +23,8 @@ const L_DOOR := 16
 ## Roofs: solid for the player and the caveman, but left out of the navmesh
 ## bake (it only reads L_WORLD), so the rooms under them stay walkable.
 const L_ROOF := 32
+## Ragdoll bodies (collide with the world only, not each other).
+const L_RAGDOLL := 64
 
 enum Difficulty { EASY, NORMAL, HARD, NIGHTMARE }
 const DIFFICULTY_NAMES := ["Easy", "Normal", "Hard", "NIGHTMARE"]

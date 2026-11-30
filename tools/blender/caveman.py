@@ -610,6 +610,91 @@ def grab_pose(t):
     return p
 
 
+def lerp(a, b, k):
+    return a + (b - a) * k
+
+
+def climb_pose(t):
+    """On a ladder, facing the wall: hands go up rung over rung, knees come
+    up high, one side then the other."""
+    p = {"spine": [(X, 6)], "chest": [(X, 4)], "neck": [(X, -18)], "head": [(X, -8)]}
+    for side, sign, sy in (("L", 1, 1), ("R", -1, -1)):
+        ph = math.sin(2 * math.pi * t) * sign
+        reach = 0.5 + 0.5 * ph
+        add(p, "upperarm." + side, X, -120 - 40 * reach)
+        add(p, "upperarm." + side, Y, 12 * sy)
+        add(p, "forearm." + side, X, -55 + 35 * reach)
+        add(p, "hand." + side, X, -20)
+        lift = 0.5 - 0.5 * ph
+        add(p, "thigh." + side, X, -25 - 55 * lift)
+        add(p, "shin." + side, X, 35 + 70 * lift)
+        add(p, "foot." + side, X, 10 - 20 * lift)
+    add(p, "hips", Z, 5 * math.sin(2 * math.pi * t))
+    p["hips_offset"] = (0, 0, 0.03 * math.sin(4 * math.pi * t))
+    return p
+
+
+def crouch_pose(t):
+    """Sinking down into a hole: knees bend deep, the body folds forward and
+    one claw reaches down to the rim to lower himself."""
+    k = smooth(t)
+    p = base_pose(lerp(16, 0, k))
+    add(p, "spine", X, 32 * k)
+    add(p, "chest", X, 14 * k)
+    add(p, "neck", X, -25 * k)
+    for side in ("L", "R"):
+        add(p, "thigh." + side, X, -95 * k)
+        add(p, "shin." + side, X, 125 * k)
+        add(p, "foot." + side, X, 40 * k)
+    add(p, "upperarm.L", X, -45 * k)
+    add(p, "forearm.L", X, -10 * k)
+    add(p, "upperarm.R", X, -25 * k)
+    p["hips_offset"] = (0, -0.08 * k, -0.06 - 0.5 * k)
+    return p
+
+
+def get_up_pose(t):
+    """From the ground (on knees and claws, after the flare dropped him) back
+    up onto his feet: pushes off with the arms, one leg, then the other."""
+    u = smooth(t)
+    hands = smooth(t / 0.55)
+    p = {
+        "spine": [(X, lerp(70, 9, u))],
+        "chest": [(X, lerp(28, 11, u)), (Z, 6 * math.sin(2 * math.pi * t * 2) * (1 - u))],
+        "neck": [(X, lerp(-35, -13, u))],
+        "head": [(X, lerp(-12, -5, u))],
+    }
+    for side, sy, delay in (("L", 1, 0.1), ("R", -1, 0.3)):
+        leg = smooth((t - delay) / 0.65)
+        add(p, "thigh." + side, X, lerp(-95, 0, leg))
+        add(p, "shin." + side, X, lerp(128, 0, leg))
+        add(p, "foot." + side, X, lerp(42, 0, leg))
+        add(p, "upperarm." + side, X, lerp(-75, 0, hands))
+        add(p, "upperarm." + side, Y, 8 * sy)
+        add(p, "forearm." + side, X, lerp(-5, -15, hands))
+    p["hips_offset"] = (0, lerp(0.1, 0, u), lerp(-0.62, -0.05, u))
+    return p
+
+
+def hit_pose(t):
+    """Struck: he jerks back, head snapping up, arms flung out, a half step
+    back on the right foot, then hunches again."""
+    bump = smooth(t / 0.18) * (1 - smooth((t - 0.3) / 0.7))
+    p = base_pose(lerp(16, -6, bump))
+    add(p, "spine", X, -18 * bump)
+    add(p, "neck", X, -20 * bump)
+    add(p, "head", X, -25 * bump)
+    for side, sy in (("L", 1), ("R", -1)):
+        add(p, "upperarm." + side, Y, 35 * sy * bump)
+        add(p, "upperarm." + side, X, -30 * bump)
+    add(p, "thigh.R", X, 18 * bump)
+    add(p, "shin.R", X, 12 * bump)
+    add(p, "thigh.L", X, -10 * bump)
+    add(p, "shin.L", X, 20 * bump)
+    p["hips_offset"] = (0, 0.06 * bump, -0.05 - 0.04 * bump)
+    return p
+
+
 ANIMS = {
     "idle-loop": (idle_pose, 72, 24),
     "walk-loop": (lambda t: walk_pose(t), 24, 24),
@@ -621,6 +706,10 @@ ANIMS = {
     "roar": (roar_pose, 18, 18),
     "lunge": (lunge_pose, 21, 14),
     "grab": (grab_pose, 42, 21),
+    "climb-loop": (climb_pose, 26, 26),
+    "crouch_enter": (crouch_pose, 24, 12),
+    "get_up": (get_up_pose, 54, 27),
+    "hit_react": (hit_pose, 15, 15),
 }
 
 
