@@ -188,6 +188,49 @@ func terrain() -> ShaderMaterial:
 	return m
 
 
+## Human skin: a tone, faint blotches and pores (generated noise), dirt,
+## and light scattering under it (Forward+) so it doesn't look like plastic.
+func human_skin(key: String, tone: Color) -> Material:
+	var k := "skin/" + key
+	if _materials.has(k):
+		return _materials[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tone
+	var blotch := NoiseTexture2D.new()
+	blotch.width = 256
+	blotch.height = 256
+	blotch.seamless = true
+	var fn := FastNoiseLite.new()
+	fn.frequency = 0.03
+	fn.fractal_octaves = 4
+	blotch.noise = fn
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.82, 0.76, 0.72))
+	ramp.set_color(1, Color(1.0, 0.98, 0.96))
+	blotch.color_ramp = ramp
+	m.albedo_texture = blotch
+	var pores := NoiseTexture2D.new()
+	pores.width = 256
+	pores.height = 256
+	pores.seamless = true
+	pores.as_normal_map = true
+	pores.bump_strength = 1.5
+	var pn := FastNoiseLite.new()
+	pn.frequency = 0.25
+	pores.noise = pn
+	m.normal_enabled = true
+	m.normal_texture = pores
+	m.normal_scale = 0.25
+	m.roughness = 0.62
+	m.uv1_scale = Vector3(4, 4, 4)
+	if GameState.hq():
+		m.subsurf_scatter_enabled = true
+		m.subsurf_scatter_strength = 0.35
+		m.subsurf_scatter_skin_mode = true
+	_materials[k] = m
+	return m
+
+
 ## A metal finish (see METALS). `world` false: the texture follows the
 ## object (items you carry); true: it stays put in the world (structures).
 func metal(name: String, world := false) -> Material:
@@ -312,6 +355,29 @@ func lib(name: String) -> Material:
 			return surface("planks", Color(0.78, 0.76, 0.72), 0.85)
 		"lib_rope":
 			return surface("rope", Color.WHITE, 0.95)
+		# The survivors' clothes and skin (tools/blender/survivor.py).
+		"lib_jacket_leather":
+			return surface("leather", Color(0.5, 0.38, 0.3), 0.7)
+		"lib_jacket_olive":
+			return surface("canvas", Color(0.42, 0.47, 0.28), 0.95)
+		"lib_cargo":
+			return surface("canvas", Color(0.52, 0.47, 0.37), 0.95)
+		"lib_canvas_patch":
+			return surface("canvas", Color(0.32, 0.3, 0.26), 0.95)
+		"lib_canvas":
+			return surface("canvas", Color(0.48, 0.45, 0.36), 0.95)
+		"lib_boot":
+			return surface("leather", Color(0.26, 0.2, 0.16), 0.6)
+		"lib_wool":
+			return surface("canvas", Color(0.17, 0.17, 0.16), 1.0)
+		"lib_scarf":
+			return surface("canvas", Color(0.46, 0.16, 0.12), 1.0)
+		"lib_bandage":
+			return surface("canvas", Color(0.82, 0.77, 0.65), 1.0)
+		"lib_human_skin_a":
+			return human_skin("a", Color(0.8, 0.62, 0.52))
+		"lib_human_skin_b":
+			return human_skin("b", Color(0.43, 0.29, 0.21))
 		"lib_planks_fresh":
 			return surface("planks", Color(1.35, 1.2, 1.0), 0.8)
 		"lib_charred":
