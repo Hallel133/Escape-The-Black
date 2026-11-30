@@ -96,6 +96,12 @@ var _card_title: Label
 var _card_text: Label
 var _card_logo: TextureRect
 var _pause_panel: Control
+var _pause_title: Label
+var _coop_box: VBoxContainer
+var _coop_info: Label
+var _coop_copy: Button
+var _coop_t := 0.0
+var _banner: Label
 var _end_panel: Control
 var _end_title: Label
 var _end_text: Label
@@ -354,6 +360,19 @@ func _build_pause() -> void:
 	_pause_panel = box.get_parent()
 	var title := _label(48, HORIZONTAL_ALIGNMENT_CENTER, box)
 	title.text = "PAUSED"
+	_pause_title = title
+	# Co-op: the room's join codes (shown only in a co-op game).
+	_coop_box = VBoxContainer.new()
+	_coop_box.visible = false
+	_coop_box.add_theme_constant_override("separation", 6)
+	box.add_child(_coop_box)
+	_coop_info = _label(20, HORIZONTAL_ALIGNMENT_CENTER, _coop_box)
+	_coop_info.custom_minimum_size = Vector2(640, 0)
+	_coop_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_coop_copy = _button("Copy join code", _coop_box, func():
+		var code := Net.internet_code if Net.internet_code != "" else Net.lan_code
+		DisplayServer.clipboard_set(code)
+		_coop_copy.text = "Copied: " + code)
 	_button("Resume", box, set_paused.bind(false))
 	_button("Restart", box, func(): restart_requested.emit())
 	_button("Main Menu", box, func(): menu_requested.emit())
@@ -462,6 +481,48 @@ func set_ride_progress(f: float) -> void:
 		_ride_bar.value = clampf(f, 0.0, 1.0)
 
 
+## Co-op: a line of status across the top (you're down, your partner is).
+func set_banner(text: String) -> void:
+	if _banner == null:
+		_banner = _label(26, HORIZONTAL_ALIGNMENT_CENTER, _root)
+		_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_banner.offset_top = 70
+		_banner.offset_left = -500
+		_banner.offset_right = 500
+		_banner.add_theme_color_override("font_color", Color(0.95, 0.25, 0.2))
+		_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+		_banner.add_theme_constant_override("outline_size", 6)
+	_banner.text = text
+	_banner.visible = text != ""
+
+
+## Co-op game: the pause menu shows the join codes and doesn't stop time.
+func setup_coop() -> void:
+	_pause_title.text = "MENU  (the game goes on)"
+	_coop_box.visible = true
+	_refresh_coop()
+
+
+func _refresh_coop() -> void:
+	if _coop_info == null or not Net.in_game:
+		return
+	var lines := []
+	if Net.is_host:
+		lines.append("JOIN CODE (same network):  %s" % Net.lan_code)
+		if Net.internet_code != "":
+			lines.append("JOIN CODE (internet):  %s" % Net.internet_code)
+		elif Net.upnp_status != "":
+			lines.append(Net.upnp_status)
+	else:
+		lines.append("Connected to the host (code %s)" % Net.lan_code)
+	if Net.partner_id != 0:
+		var ms := Net.ping()
+		lines.append("Partner connected%s" % ("  -  ping %d ms" % ms if ms >= 0 else ""))
+	else:
+		lines.append("Waiting for a partner to join...")
+	_coop_info.text = "\n".join(lines)
+
+
 func subtitle(text: String, seconds := 3.5) -> void:
 	_subtitle.text = text
 	_sub_t = seconds
@@ -471,7 +532,13 @@ func set_paused(p: bool) -> void:
 	if ended:
 		return
 	paused = p
-	get_tree().paused = p
+	if Net.in_game:
+		# Co-op: the game goes on (your partner is still out there): the
+		# menu just takes your hands off the controls.
+		player.menu_open = p
+		_refresh_coop()
+	else:
+		get_tree().paused = p
 	_pause_panel.visible = p
 	if touch:
 		touch.release_all()
@@ -512,8 +579,13 @@ func show_end(won: bool, ending: String) -> void:
 func _process(delta: float) -> void:
 	_sub_t -= delta
 	_subtitle.modulate.a = clampf(_sub_t * 2.0, 0.0, 1.0)
-	if Input.is_action_just_pressed("pause") and not ended and player and not player.input_locked:
+	if Input.is_action_just_pressed("pause") and not ended and player and (not player.input_locked or (Net.in_game and not paused)):
 		set_paused(not paused)
+	if paused and _coop_box and _coop_box.visible:
+		_coop_t -= delta
+		if _coop_t <= 0.0:
+			_coop_t = 1.0
+			_refresh_coop()
 	if player == null or paused:
 		return
 
@@ -521,7 +593,7 @@ func _process(delta: float) -> void:
 	var f := player.focus
 	# No prompt while a card (a note you're reading, the day card) is up:
 	# it would print over the card's text.
-	var prompt := f.get_prompt(player) if f and not player.acting and not _card_text.visible else ""
+	var prompt := f.get_prompt(player) if f and not player.acting and not player.downed and not _card_text.visible else ""
 	if prompt == "" and player.held == "flaregun" and not player.hidden_in:
 		prompt = "Fire flare at him"
 	if prompt == "" and player.held == "cells" and not player.hidden_in and not player.acting:

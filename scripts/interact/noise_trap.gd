@@ -52,3 +52,20 @@ func _on_body_entered(body: Node3D) -> void:
 	if is_instance_valid(self):
 		armed = true
 		_visual.scale = Vector3.ONE
+
+
+# --- co-op ----------------------------------------------------------------------
+
+func net_state() -> Dictionary:
+	return {"a": armed}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	var a: bool = d.get("a", true)
+	if a == armed:
+		return
+	armed = a
+	if kind != "cans" and _visual:
+		_visual.scale = Vector3.ONE if armed else Vector3(1.4, 0.3, 1.4)
+	if not armed:
+		Sfx.play_3d("cans" if kind == "cans" else "twig", global_position, 2.0 if kind == "cans" else 4.0)

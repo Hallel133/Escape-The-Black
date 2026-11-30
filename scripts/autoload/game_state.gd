@@ -279,6 +279,8 @@ func darkness() -> float:
 
 
 func say(text: String) -> void:
+	if Net.applying_remote:
+		return
 	message.emit(text)
 
 
@@ -359,3 +361,23 @@ func _add_keys(action: String, keys: Array) -> void:
 		var ev := InputEventKey.new()
 		ev.physical_keycode = k
 		InputMap.action_add_event(action, ev)
+
+
+# --- co-op: the shared part of the game (health and hunger stay yours) --------
+
+func net_state() -> Dictionary:
+	return {"pr": progress.duplicate(), "d": day, "lt": leaf_taken, "cd": curse_day}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	var dark_changed: bool = int(d.get("cd", curse_day)) != curse_day
+	progress = (d.get("pr", progress) as Dictionary).duplicate()
+	day = int(d.get("d", day))
+	leaf_taken = d.get("lt", leaf_taken)
+	curse_day = int(d.get("cd", curse_day))
+	progress_changed.emit()
+	get_tree().call_group("stations", "_refresh")
+	if dark_changed:
+		var m := get_tree().get_first_node_in_group("main")
+		if m:
+			m.apply_darkness()

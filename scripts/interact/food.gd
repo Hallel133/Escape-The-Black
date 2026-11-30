@@ -45,3 +45,15 @@ func interact(player: Player) -> void:
 	NoiseBus.emit_noise(global_position, k[4], "player")
 	GameState.say(k[5])
 	queue_free()
+
+
+# --- co-op ----------------------------------------------------------------------
+
+func net_state() -> Dictionary:
+	return {"e": eaten}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	if d.get("e", false):
+		eaten = true
+		visible = false

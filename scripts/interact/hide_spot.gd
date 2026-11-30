@@ -27,3 +27,13 @@ func interact(player: Player) -> void:
 		player.exit_hide()
 	else:
 		player.enter_hide(self)
+
+
+# --- co-op: numbered so the partner's hiding place can be named ----------
+
+func net_state() -> Dictionary:
+	return {}
+
+
+func apply_net_state(_d: Dictionary) -> void:
+	pass

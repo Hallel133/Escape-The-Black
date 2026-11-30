@@ -51,3 +51,20 @@ func interact(player: Player) -> void:
 	var island := get_tree().get_first_node_in_group("island") as Island
 	island.spawn_pickup(contents, global_position + Vector3(0, 0.3, 0))
 	contents = ""
+
+
+# --- co-op ----------------------------------------------------------------------
+
+func net_state() -> Dictionary:
+	return {"o": opened}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	if d.get("o", false) and not opened:
+		opened = true
+		contents = ""  # what was inside came out on the partner's side
+		if is_instance_valid(_lid):
+			_lid.queue_free()
+		_lid = null
+		collision_layer = 1
+		Sfx.play_3d("fix", global_position)

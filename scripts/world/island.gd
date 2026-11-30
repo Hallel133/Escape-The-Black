@@ -1137,19 +1137,29 @@ func _build_traps() -> void:
 		add_trap(Vector3(p.x, height_at(p.x, p.y), p.y), "cans" if i % 2 == 0 else "twigs", perp)
 
 
-func add_trap(pos: Vector3, kind: String, across := Vector2.RIGHT) -> void:
+func add_trap(pos: Vector3, kind: String, across := Vector2.RIGHT, net_id := "") -> NoiseTrap:
 	var trap := NoiseTrap.new()
 	dyn.add_child(trap)
 	trap.position = pos
 	trap.rotation.y = atan2(-across.y, across.x)
 	trap.setup(kind, _rng)
+	if net_id != "":
+		Net.track(trap, net_id)
+	return trap
 
 
 ## After catching the player the Caveman sets a new trap near where they were busy.
 func add_learned_trap(near: Vector3) -> void:
 	var a := randf() * TAU
 	var p := Vector2(near.x, near.z) + Vector2(cos(a), sin(a)) * randf_range(2.5, 4.0)
-	add_trap(Vector3(p.x, height_at(p.x, p.y), p.y), "cans" if randf() < 0.5 else "twigs", Vector2(cos(a), sin(a)))
+	var kind := "cans" if randf() < 0.5 else "twigs"
+	var at := Vector3(p.x, height_at(p.x, p.y), p.y)
+	var id := ""
+	if Net.active and Net.main:
+		# Co-op: the host decides where; the client gets the same trap.
+		id = Net.next_id(false)
+		Net.send("trap", [id, at, kind, a])
+	add_trap(at, kind, Vector2(cos(a), sin(a)), id)
 
 
 func _build_waypoints() -> void:
@@ -1242,13 +1252,25 @@ func _put(id: String, spot: Dictionary) -> void:
 		spawn_pickup(id, spot.pos)
 
 
-func spawn_pickup(id: String, pos: Vector3) -> Pickup:
+func spawn_pickup(id: String, pos: Vector3, net_id := "") -> Pickup:
 	var p := Pickup.new()
 	dyn.add_child(p)
 	p.position = pos
 	p.rotation.y = randf() * TAU
 	p.setup(id)
+	if Net.active and Net.main:
+		# Co-op: the same item on both machines. Daily spawns are made on
+		# both (same seed); anything a player did is sent to the partner.
+		if net_id == "":
+			net_id = Net.next_id(_det_spawn)
+			if not _det_spawn:
+				Net.spawned_pickup(net_id, id, pos)
+		Net.track(p, net_id)
 	return p
+
+
+## Co-op: true while both machines spawn the same things (daily food).
+var _det_spawn := false
 
 
 ## Counts items lying around plus items inside crates (used by tests).
@@ -1270,6 +1292,12 @@ const FOOD_PER_DAY := {"banana": 8, "coconut": 7, "berries": 9}
 
 ## Grows a fresh batch of food (every new day; what you didn't eat rots).
 func spawn_food(day_seed: int) -> void:
+	_det_spawn = true
+	_spawn_food(day_seed)
+	_det_spawn = false
+
+
+func _spawn_food(day_seed: int) -> void:
 	for f in get_tree().get_nodes_in_group("food"):
 		f.remove_from_group("food")
 		f.queue_free()
@@ -1303,6 +1331,12 @@ const CELLS_PER_DAY := 3
 
 
 func spawn_cells(day_seed: int) -> void:
+	_det_spawn = true
+	_spawn_cells(day_seed)
+	_det_spawn = false
+
+
+func _spawn_cells(day_seed: int) -> void:
 	for c in get_tree().get_nodes_in_group("daily_cells"):
 		c.queue_free()
 	if not GameState.nightmare():
@@ -1332,6 +1366,8 @@ func _food(kind: String, pos: Vector3, yaw: float) -> Food:
 	f.position = pos
 	f.rotation.y = yaw
 	f.setup(kind)
+	if Net.active and Net.main:
+		Net.track(f, Net.next_id(true))
 	return f
 
 

@@ -59,3 +59,14 @@ func open_up() -> void:
 	# The box no longer blocks aiming at the laptop.
 	collision_layer = 0
 	GameState.say("The padlock gives. Inside: an old laptop, still blinking.")
+
+
+# --- co-op ----------------------------------------------------------------------
+
+func net_state() -> Dictionary:
+	return {"o": opened}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	if d.get("o", false) and not opened:
+		open_up()

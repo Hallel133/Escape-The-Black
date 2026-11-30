@@ -200,3 +200,14 @@ func out_path() -> Array[Vector3]:
 
 func out_yaw() -> float:
 	return yaw
+
+
+# --- co-op ----------------------------------------------------------------------
+
+func net_state() -> Dictionary:
+	return {"o": opened}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	if d.get("o", false) and not opened:
+		open_up()

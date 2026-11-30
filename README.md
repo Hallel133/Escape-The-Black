@@ -9,7 +9,11 @@ He wears a horned skull mask with red eyes glowing through it, and carries a spi
 He hunts by sound and sight.
 You have **5 days** to get off the island. Each time he catches you, or you collapse, you lose a day.
 
-Version **1.1**. The world is dressed with real, scanned assets: PBR textures and photogrammetry
+Version **1.2** adds **co-op for two players** (one hosts, the other joins with a code), falls
+that hurt by their height, a caveman with a physical body (a flare drops him as a ragdoll, he climbs
+down into the sewer after you), real metal, and survivor characters for the players.
+
+Since 1.1 the world is dressed with real, scanned assets: PBR textures and photogrammetry
 models from Poly Haven, photographed leaves and grass from ambientCG, and recorded sounds from
 OpenGameArt (all CC0, listed in `docs/CREDITS_ASSETS.md`). What isn't scanned (the trees' shapes,
 the buildings, the caveman, the boat) is built with Blender scripts and wears the scanned materials.
@@ -78,6 +82,28 @@ the branch of a huge dead tree. The Sewer Key opens the steel box nailed to its 
 inside shows their last log and then the credits, and you play on. He never comes up there, but
 something watches you from the tree line. Some of the items you need may be lying there too.
 
+## Co-op (two players)
+
+Main menu → **Co-op (2 players)**.
+* **Host a game**: your computer runs the game (an ENet server on UDP port 7777, or the next free
+  one). The join code appears in the lobby and in the pause menu (Esc), with a *Copy* button:
+  * **Same network**: always works on your LAN.
+  * **Internet**: shown when your router accepted the automatic port forward (UPnP). If it didn't,
+    the menu says so: forward UDP port 7777 to your computer by hand, or both join the same
+    ZeroTier / Tailscale network and use the "same network" code.
+* **Join**: type the code (or an IP address, `1.2.3.4` or `1.2.3.4:7777`) and wait for the host to
+  press Start. Both of you get the same island and difficulty.
+* You see each other as survivors (two different ones), with your torches lighting the dark, and
+  hear each other's footsteps. Items, doors, crates, stations, escape progress and the covers of
+  the sewer are shared; health and hunger are your own. He hunts whoever he can see.
+* **Caught or collapsed**: you go down instead of losing the day. Your partner has **30 seconds**
+  to get to you and help you up (aim at you, Use). If nobody comes, or you're both down, the day
+  is lost for both and you wake up side by side in his hut.
+* The pause menu doesn't stop the game in co-op. If the client leaves, the host carries on alone;
+  if the host leaves, the game ends for the client.
+* Co-op needs the desktop (or Android) build: browsers can't open the connection, so the web build
+  has no co-op button.
+
 ## Health and hunger
 
 Five hearts (quarter-heart steps) and a hunger bar, top left. When you are hurt the lost piece of
@@ -85,8 +111,10 @@ the heart drains away and the hearts shake. When he is close, the hearts pulse w
 faster the closer he gets (it starts under 16 m and stops beyond 21 m, so it does not flicker).
 * Hunger drains over about 10 minutes (faster when you sprint). Below a quarter your stomach growls,
   and he can hear it. At zero you lose half a heart every 15 s. Above 70 % you slowly heal.
-* A hard landing (a drop of more than about 2 m) knocks you down for a moment and costs a quarter
-  heart. A fall never kills you: it stops at the last quarter.
+* Falls hurt by their height (measured from the top of the jump to where you land): nothing up to
+  2 m, a quarter heart from 3 m, over a heart from 5 m, about three hearts from 7 m, and from more
+  than about 10 m (the top of the radio tower) it kills you. Sand softens it a little, landing
+  crouched too, water catches you. The harder the fall, the longer you lie there.
 * Eat what grows on the island (it grows back every day): **bananas** by banana plants, **coconuts** under
   palms (loud to crack), **berries** on bushes, and **roasted meat** by his campfire, the most filling,
   right outside his hut.
@@ -177,6 +205,13 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
 # laptop and credits), rendered sounds and audio buses, NIGHTMARE (darkness, batteries).
 godot --headless --path . --import
 godot --headless --path . res://tests/smoke_test.tscn
+# Co-op end to end: a host and a client game on this machine play through the shared parts
+# (codes, same world, moves, items, doors, progress, the caveman, down/revive, a lost day, leaving)
+GODOT=godot tools/run_net_test.sh
+# The ragdoll on its own, the physical sewer covers, the survivor models and their animations
+godot --headless --path . res://tests/ragdoll_test.tscn
+godot --headless --path . res://tests/cover_test.tscn
+godot --headless --path . res://tests/survivor_shots.tscn
 
 # Pictures (need a display / GPU, or xvfb-run)
 godot --path . res://tests/screenshots.tscn -- /tmp/shots [touch] [nightmare] [only=01,15]   # fixed viewpoints
@@ -189,6 +224,11 @@ godot --path . res://tests/ending_shots.tscn -- /tmp/endings [boat radio ...]  #
 godot --path . res://tests/menu_shot.tscn -- /tmp/menu.png                     # the main menu
 godot --path . res://tests/gallery.tscn -- /tmp/gallery [caveman]              # models + caveman animations
 godot --path . res://tests/model_views.tscn -- /tmp/views ufo,helicopter       # any model from 5 sides
+godot --path . res://tests/survivor_shots.tscn -- /tmp/survivors               # both survivors, every animation
+godot --path . res://tests/body_shots.tscn -- /tmp/body                        # ragdoll, getting up, climbing in
+godot --path . res://tests/metal_shots.tscn -- /tmp/metal                      # metals by flashlight
+godot --path . res://tests/coop_shots.tscn -- host /tmp/coop                   # co-op, both screens (and:
+godot --path . res://tests/coop_shots.tscn -- client /tmp/coop <port>          #  the client, with the host's port)
 # On a slow (software) renderer add --fixed-fps 30 so frames land on the same moments.
 ```
 

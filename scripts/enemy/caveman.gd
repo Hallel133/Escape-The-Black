@@ -21,11 +21,21 @@ const EYE_HEIGHT := 1.9
 const BASE_HEARING := 14.0
 
 var state: int = State.PATROL
-var player: Player
+## Who he is after: the player (or in co-op the one of the two he goes for:
+## a Player here, or the partner's RemotePlayer).
+var player: Node3D
+## Co-op: everyone he can hunt (empty in single player).
+var players: Array[Node3D] = []
+## Co-op client: the host runs him; here he only replays what it sends.
+var net_puppet := false
+var _snaps: Array = []
+var _hold_snaps := 0.0
 var waypoints: Array[Vector3] = []
 var agent: NavigationAgent3D
 var model: Node3D
-var enabled := true
+var enabled := true:
+	set(v):
+		enabled = v and not net_puppet
 
 var _target := Vector3.ZERO
 var _wait := 0.0
@@ -117,7 +127,7 @@ func _ready() -> void:
 	NoiseBus.noise_made.connect(_on_noise)
 
 
-func setup(p: Player, points: Array[Vector3]) -> void:
+func setup(p: Node3D, points: Array[Vector3]) -> void:
 	player = p
 	waypoints = points
 	_enter(State.PATROL)
@@ -144,6 +154,10 @@ func reset_to(pos: Vector3) -> void:
 ## A flare hit: he goes down hard (the ragdoll takes him the way the shot
 ## was going), lies there, struggles onto his knees, and in the end gets up.
 func stun(push := Vector3.ZERO) -> void:
+	if net_puppet:
+		# The flare hit him on this screen: the real one is on the host.
+		Net.send("stun", [push])
+		return
 	if crossing:
 		return
 	_stun_t = GameState.by_difficulty(25.0, 20.0, 14.0, 7.0)
@@ -163,6 +177,9 @@ func stun(push := Vector3.ZERO) -> void:
 
 ## Something burst right by him (a flare that missed): he flinches back.
 func flinch() -> void:
+	if net_puppet:
+		Net.send("flinch")
+		return
 	if crossing or state == State.STUNNED or _attacking > 0.0:
 		return
 	_lock_anim("hit_react", 0.6)
@@ -265,6 +282,9 @@ func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if net_puppet:
+		_puppet(delta)
+		return
 	if not enabled or player == null:
 		return
 	if GameState.debug.freeze:
@@ -339,7 +359,7 @@ func _physics_process(delta: float) -> void:
 
 func _update_chase(delta: float) -> void:
 	_repath_t -= delta
-	var target := player.global_position
+	var target: Vector3 = player.global_position
 	if player.hidden_in:
 		# He catches you if he watched you climb in.
 		if not _saw_hide and _since_seen < 0.6:
@@ -571,6 +591,102 @@ func _to_knees() -> void:
 	ragdoll.recover(1.2)
 
 
+## Co-op: which of the players he goes for. One he can see beats one he
+## can't; the nearest of those; nobody who is down (he leaves them).
+func _choose_target() -> bool:
+	var best: Node3D = null
+	var best_score := INF
+	for p: Node3D in players:
+		if not is_instance_valid(p) or p.get("downed"):
+			continue
+		var was := player
+		player = p
+		var seen := _can_see_player()
+		player = was
+		var score := global_position.distance_to(p.global_position) - (1000.0 if seen else 0.0)
+		if p == player:
+			score -= 3.0  # don't flip-flop between two
+		if score < best_score:
+			best_score = score
+			best = p
+	if best == null:
+		# Everyone is down: nobody to hunt (he keeps patrolling).
+		if state == State.CHASE:
+			_enter(State.SEARCH)
+		return false
+	if best != player and state == State.CHASE:
+		_last_seen = best.global_position
+	player = best
+	return true
+
+
+## Co-op, host: his state for the client (20 times a second).
+func net_snapshot() -> Dictionary:
+	return {"p": global_position, "y": rotation.y, "my": model.rotation.y, "st": state,
+		"a": anim.current_animation if anim else "", "sp": anim.get_playing_speed() if anim else 1.0,
+		"limp": ragdoll != null and ragdoll.is_limp, "cr": crossing,
+		"lk": _look.influence if _look else 0.0, "lt": _look_at.global_position if _look_at else Vector3.ZERO}
+
+
+## Co-op, client: the host's snapshot (played back smoothly, 100 ms late).
+func apply_net_snapshot(d: Dictionary) -> void:
+	if _hold_snaps > 0.0:
+		return
+	_snaps.append([Time.get_ticks_msec() / 1000.0, d])
+	while _snaps.size() > 10:
+		_snaps.pop_front()
+	var st: int = d.get("st", state)
+	if st != state:
+		state = st
+		state_changed.emit(st)
+	if ragdoll:
+		var limp: bool = d.get("limp", false)
+		if limp and not ragdoll.is_limp:
+			ragdoll.go_limp(-model.global_basis.z * 3.0 + Vector3.UP * 0.6, "chest")
+		elif not limp and ragdoll.is_limp and not ragdoll.is_recovering():
+			_to_knees()
+	crossing = d.get("cr", false)
+	if _look:
+		_look.influence = d.get("lk", 0.0)
+		_look_at.global_position = d.get("lt", Vector3.ZERO)
+	var a: String = d.get("a", "")
+	var sp: float = d.get("sp", 1.0)
+	if anim and a != "" and anim.has_animation(a) and (anim.current_animation != a or signf(anim.get_playing_speed()) != signf(sp)):
+		anim.play(a, 0.2, signf(sp) if sp != 0.0 else 1.0, sp < 0.0)
+	if anim:
+		anim.speed_scale = absf(sp) if sp != 0.0 else 1.0
+
+
+## Holds still for a moment on this screen (your own jumpscare moves him).
+func hold_position(seconds: float) -> void:
+	_hold_snaps = seconds
+
+
+func _puppet(delta: float) -> void:
+	_hold_snaps -= delta
+	if _snaps.is_empty() or _hold_snaps > 0.0:
+		return
+	if ragdoll and ragdoll.is_limp:
+		return
+	var t := Time.get_ticks_msec() / 1000.0 - 0.1
+	var a: Array = _snaps[0]
+	var b: Array = _snaps[-1]
+	for i in range(_snaps.size() - 1):
+		if _snaps[i][0] <= t and _snaps[i + 1][0] >= t:
+			a = _snaps[i]
+			b = _snaps[i + 1]
+			break
+	var k := 1.0 if b[0] <= a[0] else clampf((t - a[0]) / (b[0] - a[0]), 0.0, 1.0)
+	var da: Dictionary = a[1]
+	var db: Dictionary = b[1]
+	var prev := global_position
+	global_position = (da.p as Vector3).lerp(db.p, k)
+	rotation.y = lerp_angle(da.y, db.y, k)
+	model.rotation.y = db.get("my", 0.0)
+	velocity = (global_position - prev) / maxf(delta, 0.001)
+	_sounds(delta)
+
+
 ## The head turns to the one he is after (the modifier blends in and out).
 func _setup_look() -> void:
 	var head := skeleton.find_bone("head")
@@ -637,6 +753,8 @@ func _catch() -> void:
 func _sense() -> void:
 	if state == State.STUNNED:
 		return
+	if not players.is_empty() and not _choose_target():
+		return
 	if player.hidden_in:
 		return
 	_saw_hide = false
@@ -659,7 +777,7 @@ func _can_see_player() -> bool:
 	if player.hidden_in:
 		return false
 	var eye := global_position + Vector3.UP * EYE_HEIGHT
-	var target := player.camera.global_position
+	var target: Vector3 = player.camera.global_position
 	var to := target - eye
 	var dist := to.length()
 	if dist > _vision_range():

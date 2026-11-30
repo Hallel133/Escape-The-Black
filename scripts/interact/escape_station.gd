@@ -17,6 +17,9 @@ var seq_loudness := 0.0
 var seq_radius := 0.0
 var _seq_loop: Node
 var _noise_t := 0.0
+var _loop_name := ""
+## Co-op: the partner is running this sequence (here it only counts down).
+var _remote_seq := false
 
 
 func _ready() -> void:
@@ -32,6 +35,8 @@ func start_sequence(label: String, duration: float, noise_every: float, loudness
 	seq_loudness = loudness
 	seq_radius = radius
 	_noise_t = 0.0
+	_remote_seq = false
+	_loop_name = loop_sound
 	GameState.mark_activity(global_position)
 	if loop_sound != "":
 		_seq_loop = Sfx.make_loop(loop_sound, self, 4.0)
@@ -54,6 +59,10 @@ func sequence_text() -> String:
 
 func _physics_process(delta: float) -> void:
 	if not seq_active:
+		return
+	if _remote_seq:
+		seq_time = maxf(0.0, seq_time - delta)
+		_on_tick(1.0 - seq_time / maxf(seq_total, 0.01))
 		return
 	seq_time -= delta
 	_noise_t -= delta
@@ -167,3 +176,30 @@ func _on_complete() -> void:
 
 func _leave_message() -> String:
 	return "You stepped away. It stopped."
+
+
+# --- co-op: the sequence the partner started counts down here too ------------
+
+func net_state() -> Dictionary:
+	return {"sa": seq_active and not _remote_seq, "sl": seq_label, "st": ceili(seq_time), "tt": seq_total, "ls": _loop_name}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	var on: bool = d.get("sa", false)
+	if on and not seq_active:
+		seq_active = true
+		_remote_seq = true
+		seq_label = d.get("sl", "")
+		seq_total = d.get("tt", 1.0)
+		_loop_name = d.get("ls", "")
+		if _loop_name != "":
+			_seq_loop = Sfx.make_loop(_loop_name, self, 4.0)
+			_seq_loop.play()
+	if on and _remote_seq:
+		seq_time = float(d.get("st", seq_time))
+	elif not on and seq_active and _remote_seq:
+		seq_active = false
+		_remote_seq = false
+		_stop_loop()
+		_on_cancel()
+	_refresh()

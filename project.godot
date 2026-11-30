@@ -18,6 +18,7 @@ GameState="*res://scripts/autoload/game_state.gd"
 NoiseBus="*res://scripts/autoload/noise_bus.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 Assets="*res://scripts/autoload/assets.gd"
+Net="*res://scripts/autoload/net.gd"
 
 [display]
 

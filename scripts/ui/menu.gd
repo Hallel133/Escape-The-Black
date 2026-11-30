@@ -13,12 +13,15 @@ Escape before day 5 ends. Five ways out, each a chain of items (the journal show
 
 You can hold one item at a time. Dropping things, running, doors, cans and twigs all make noise.
 Watch your hearts and your hunger: eat bananas, coconuts, berries... or the meat by his fire.
-A hard landing knocks you down and costs a quarter heart.
+Falls hurt by their height: a scratch from 3 m, hearts from a roof, and from the top of the tower they kill.
 Hide in beds, lockers, barrels and bushes - if he didn't see you get in, he won't find you.
 A flare gun stuns him for a while. Each time he catches you, or you collapse, you lose a day.
 NIGHTMARE: total darkness. Your flashlight is the only light and its batteries run out - find more (E to change them).
 Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live with what it decides.
 The crowbar opens more than doors. Something runs under the island... and somewhere beyond it, another island.
+
+CO-OP: one player hosts (Co-op on the menu); the join code is in the lobby and the pause menu.
+If he catches one of you, the other has 30 seconds to help them up.
 
 PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
 Phone: left side moves, right side looks, buttons on the right."""
@@ -29,6 +32,14 @@ var _help: Label
 var _help_panel: Control
 var _title: Control
 var _t := 0.0
+## The co-op lobby (host a room, or join one with a code).
+var _lobby: Control
+var _lobby_status: Label
+var _lobby_codes: Label
+var _code_edit: LineEdit
+var _start_btn: Button
+var _host_btn: Button
+var _join_btn: Button
 
 
 func _ready() -> void:
@@ -72,7 +83,7 @@ func _ready() -> void:
 		_title = label
 
 	var sub := Label.new()
-	sub.text = "v1.1 - an island horror"
+	sub.text = "v1.2 - an island horror"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 18)
 	sub.modulate = Color(0.7, 0.7, 0.7)
@@ -83,6 +94,8 @@ func _ready() -> void:
 	box.add_child(spacer)
 
 	_add_button(box, "Play", _on_play)
+	if Net.supported():
+		_add_button(box, "Co-op (2 players)", func(): _lobby.visible = true)
 	_difficulty_btn = _add_button(box, "", _on_difficulty)
 	_add_button(box, "How to Play", func(): _help_panel.visible = true)
 	if not (OS.has_feature("web") or OS.has_feature("mobile")):
@@ -120,6 +133,121 @@ func _ready() -> void:
 	_help.add_theme_font_size_override("font_size", 17)
 	center.add_child(_help)
 	_add_button(col, "Back", func(): _help_panel.visible = false)
+	_build_lobby()
+	if Net.active:
+		Net.leave()
+
+
+## Co-op: one player hosts (their computer is the server; the code to join
+## appears here and in the pause menu), the other types the code in.
+func _build_lobby() -> void:
+	_lobby = ColorRect.new()
+	(_lobby as ColorRect).color = Color(0.02, 0.02, 0.03, 1.0)
+	_lobby.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_lobby.visible = false
+	add_child(_lobby)
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_CENTER)
+	col.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	col.grow_vertical = Control.GROW_DIRECTION_BOTH
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 14)
+	_lobby.add_child(col)
+	var title := Label.new()
+	title.text = "CO-OP  -  two survivors, one island"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", Color(0.85, 0.15, 0.1))
+	col.add_child(title)
+	var how := Label.new()
+	how.text = "Host: your computer runs the game; give your friend the code.\nJoin: type the code your friend sees. If he catches one of you, the other has 30 seconds to help you up."
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	how.add_theme_font_size_override("font_size", 16)
+	how.modulate = Color(0.7, 0.7, 0.7)
+	col.add_child(how)
+	_host_btn = _add_button(col, "Host a game", _on_host)
+	_lobby_codes = Label.new()
+	_lobby_codes.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lobby_codes.add_theme_font_size_override("font_size", 26)
+	col.add_child(_lobby_codes)
+	_start_btn = _add_button(col, "Start", func(): Net.start_game())
+	_start_btn.disabled = true
+	_start_btn.visible = false
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	col.add_child(row)
+	_code_edit = LineEdit.new()
+	_code_edit.placeholder_text = "XXXXX-XXXXX"
+	_code_edit.custom_minimum_size = Vector2(260, 52)
+	_code_edit.add_theme_font_size_override("font_size", 24)
+	_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(_code_edit)
+	_join_btn = _add_button(row, "Join", _on_join)
+	_join_btn.custom_minimum_size = Vector2(140, 52)
+	_lobby_status = Label.new()
+	_lobby_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lobby_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lobby_status.custom_minimum_size = Vector2(700, 0)
+	_lobby_status.add_theme_font_size_override("font_size", 17)
+	col.add_child(_lobby_status)
+	_add_button(col, "Back", _on_lobby_back)
+	Net.status_changed.connect(_on_net_status)
+	Net.partner_joined.connect(_on_partner)
+	Net.partner_left.connect(_on_partner)
+	Net.join_failed.connect(func(why: String):
+		_lobby_status.text = why
+		_host_btn.disabled = false
+		_join_btn.disabled = false)
+
+
+func _on_host() -> void:
+	var err := Net.host()
+	if err != "":
+		_lobby_status.text = err
+		return
+	_host_btn.disabled = true
+	_join_btn.disabled = true
+	_start_btn.visible = true
+	_lobby_status.text = "Room open (%s). Waiting for your partner..." % GameState.DIFFICULTY_NAMES[GameState.difficulty]
+	_show_codes()
+
+
+func _show_codes() -> void:
+	var t := "Same network:  %s" % Net.lan_code
+	if Net.internet_code != "":
+		t += "\nInternet:  %s" % Net.internet_code
+	_lobby_codes.text = t
+
+
+func _on_join() -> void:
+	var err := Net.join(_code_edit.text)
+	_lobby_status.text = err if err != "" else "Connecting..."
+	if err == "":
+		_host_btn.disabled = true
+		_join_btn.disabled = true
+
+
+func _on_net_status(text: String) -> void:
+	if Net.is_host:
+		_show_codes()
+	_lobby_status.text = text
+
+
+func _on_partner() -> void:
+	if Net.is_host:
+		_start_btn.disabled = Net.partner_id == 0
+		_lobby_status.text = "Your partner is here. Press Start." if Net.partner_id != 0 else "Your partner left. Waiting..."
+
+
+func _on_lobby_back() -> void:
+	Net.leave()
+	_lobby.visible = false
+	_host_btn.disabled = false
+	_join_btn.disabled = false
+	_start_btn.visible = false
+	_lobby_codes.text = ""
+	_lobby_status.text = ""
 
 
 func _add_button(parent: Control, text: String, cb: Callable) -> Button:

@@ -81,3 +81,18 @@ func _physics_process(delta: float) -> void:
 	for h: Node3D in get_tree().get_nodes_in_group("caveman"):
 		if h.global_position.distance_to(mid) < 2.0:
 			set_open(true, "caveman")
+
+
+# --- co-op ----------------------------------------------------------------------
+
+func net_state() -> Dictionary:
+	return {"o": is_open, "l": locked_with}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	if d.get("l", "") == "" and locked_with != "":
+		locked_with = ""
+		if _boards:
+			_boards.queue_free()
+			_boards = null
+	set_open(d.get("o", false), "net")

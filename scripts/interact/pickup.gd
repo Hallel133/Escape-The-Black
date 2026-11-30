@@ -18,3 +18,13 @@ func get_prompt(_player: Player) -> String:
 
 func interact(player: Player) -> void:
 	player.take_item(self)
+
+
+# --- co-op: it is there or it isn't (taking it frees it on both sides) ----
+
+func net_state() -> Dictionary:
+	return {}
+
+
+func apply_net_state(_d: Dictionary) -> void:
+	pass

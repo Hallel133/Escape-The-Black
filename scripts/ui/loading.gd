@@ -125,6 +125,10 @@ func _load() -> void:
 	_shown = 1.0
 	_status.text = "Ready"
 	print("loading done in %d ms" % (Time.get_ticks_msec() - t0))
+	if Net.in_game:
+		# Co-op: wait until the partner's world is built too.
+		_status.text = "Waiting for your partner..."
+		await Net.ready_to_play()
 	# Hand over: the game becomes the current scene, the screen fades away.
 	get_tree().current_scene = _main
 	var tw := create_tween()

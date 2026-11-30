@@ -1,0 +1,509 @@
+extends Node
+## Co-op for two players over the network (no server needed: one player
+## hosts, the other joins with a code).
+##
+##  * Hosting opens an ENet server on this computer (UDP port 7777, or the
+##    next free one) and asks the router to forward it (UPnP, in the
+##    background). The join code packs an IPv4 address and port into ten
+##    letters, XXXXX-XXXXX: the LAN code works on the same network, the
+##    internet code (when UPnP worked) from anywhere.
+##  * Lobby: the host starts the game; both get the same seed and
+##    difficulty, build the same world behind the loading screen and start
+##    together.
+##  * In the game every player moves and acts on their own machine. What
+##    they change in the world is sent to the other: each synced object
+##    (group "net_sync") has net_state() / apply_net_state(), and anything
+##    whose state changed is sent (see _poll). The host runs the caveman and
+##    streams him to the client. Health and hunger stay with each player.
+##
+## Single player never touches any of this (`active` is false).
+
+signal status_changed(text: String)
+signal partner_joined
+signal partner_left
+signal join_failed(reason: String)
+signal game_starting
+signal everyone_ready
+signal event_received(name: String, args: Array)
+
+const PORT := 7777
+const PORT_TRIES := 10
+const ALPHABET := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+## Partner and caveman updates per second.
+const POSE_RATE := 20.0
+## How often synced objects are checked for changes (seconds).
+const POLL := 0.15
+
+var active := false
+var is_host := false
+var port := PORT
+var lan_code := ""
+var internet_code := ""
+var upnp_status := ""
+var partner_id := 0
+var partner_ready := false
+var local_ready := false
+var in_game := false
+## True while a change from the partner is being applied (no echo, no
+## second noise for the caveman, no messages).
+var applying_remote := false
+
+var main: Node
+var remote: Node3D  # RemotePlayer
+## ENet and UPnP are not compiled into the browser build: they are only
+## touched through ClassDB / untyped variables, so this script still loads
+## there (and co-op just isn't offered).
+var _peer: MultiplayerPeer
+var _upnp: Object
+var _upnp_thread: Thread
+var _nodes := {}
+var _last := {}
+var _poll_t := 0.0
+var _pose_t := 0.0
+var _det_id := 0
+var _run_id := 0
+var _closing := false
+
+
+func supported() -> bool:
+	return not OS.has_feature("web") and ClassDB.class_exists("ENetMultiplayerPeer")
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected)
+	multiplayer.connection_failed.connect(func(): _fail("Couldn't reach the host."))
+	multiplayer.server_disconnected.connect(_on_server_gone)
+
+
+# --- codes -----------------------------------------------------------------
+
+## Ten letters for an IPv4 address and a port.
+static func encode(ip: String, p: int) -> String:
+	var parts := ip.split(".")
+	if parts.size() != 4:
+		return ""
+	var n := 0
+	for s in parts:
+		n = (n << 8) | (int(s) & 255)
+	n = (n << 16) | (p & 0xffff)
+	var out := ""
+	for i in 10:
+		out = ALPHABET[n & 31] + out
+		n >>= 5
+	return out.substr(0, 5) + "-" + out.substr(5)
+
+
+## Back from a code (or a typed "ip" / "ip:port") to [ip, port]; [] if it
+## isn't one.
+static func decode(code: String) -> Array:
+	var c := code.strip_edges().to_upper()
+	if c.count(".") == 3:
+		var ip_port := c.split(":")
+		return [ip_port[0], int(ip_port[1]) if ip_port.size() > 1 else PORT]
+	c = c.replace("-", "").replace(" ", "").replace("O", "0").replace("I", "1").replace("L", "1")
+	if c.length() != 10:
+		return []
+	var n := 0
+	for ch in c:
+		var v := ALPHABET.find(ch)
+		if v == -1:
+			return []
+		n = (n << 5) | v
+	var p := n & 0xffff
+	n >>= 16
+	var ip := "%d.%d.%d.%d" % [(n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255]
+	return [ip, p]
+
+
+## This computer's address on the local network.
+static func lan_ip() -> String:
+	var best := ""
+	for a in IP.get_local_addresses():
+		if a.count(".") != 3 or a.begins_with("127.") or a.begins_with("169.254."):
+			continue
+		if a.begins_with("192.168.") or a.begins_with("10."):
+			return a
+		if a.begins_with("172."):
+			var second := int(a.split(".")[1])
+			if second >= 16 and second <= 31:
+				return a
+		if best == "":
+			best = a
+	return best if best != "" else "127.0.0.1"
+
+
+# --- hosting / joining ---------------------------------------------------------
+
+## Opens a room. Returns "" or what went wrong.
+func host() -> String:
+	if not supported():
+		return "Multiplayer isn't available in the browser version."
+	leave()
+	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
+	var err := ERR_CANT_CREATE
+	for i in PORT_TRIES:
+		port = PORT + i
+		err = _peer.call("create_server", port, 1)
+		if err == OK:
+			break
+	if err != OK:
+		_peer = null
+		return "Couldn't open a port (7777-7786 are all busy)."
+	multiplayer.multiplayer_peer = _peer
+	active = true
+	is_host = true
+	lan_code = encode(lan_ip(), port)
+	internet_code = ""
+	upnp_status = "Opening the router for internet play..."
+	status_changed.emit(upnp_status)
+	_upnp_thread = Thread.new()
+	_upnp_thread.start(_upnp_open.bind(port))
+	return ""
+
+
+func _upnp_open(p: int) -> void:
+	var u: Object = ClassDB.instantiate("UPNP") if ClassDB.class_exists("UPNP") else null
+	var ext := ""
+	var why := ""
+	if u == null:
+		_upnp_done.call_deferred(null, "", "no UPnP support")
+		return
+	var ok := 0  # UPNP.UPNP_RESULT_SUCCESS
+	var result: int = u.discover(2000, 2, "InternetGatewayDevice")
+	if result != ok or u.get_gateway() == null or not u.get_gateway().is_valid_gateway():
+		why = "no UPnP router found"
+	elif u.add_port_mapping(p, p, "Escape The Black", "UDP", 0) != ok:
+		why = "the router refused to forward the port"
+	else:
+		ext = u.query_external_address()
+		if ext == "":
+			why = "the router has no public address"
+	_upnp_done.call_deferred(u if ext != "" else null, ext, why)
+
+
+func _upnp_done(u: Object, ext: String, why: String) -> void:
+	if _upnp_thread:
+		_upnp_thread.wait_to_finish()
+		_upnp_thread = null
+	if not active or not is_host:
+		if u:
+			u.delete_port_mapping(port, "UDP")
+		return
+	_upnp = u
+	if ext != "":
+		internet_code = encode(ext, port)
+		upnp_status = "Internet play is open."
+	else:
+		upnp_status = "Same network only (%s). For internet play forward UDP port %d to this computer, or use a VPN like ZeroTier / Tailscale." % [why, port]
+	status_changed.emit(upnp_status)
+
+
+## Joins a room by its code (or an IP address). Returns "" or what is wrong.
+func join(code: String) -> String:
+	if not supported():
+		return "Multiplayer isn't available in the browser version."
+	var where := decode(code)
+	if where.is_empty():
+		return "That isn't a valid code."
+	leave()
+	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
+	var err: int = _peer.call("create_client", where[0], where[1])
+	if err != OK:
+		_peer = null
+		return "Couldn't start the connection."
+	multiplayer.multiplayer_peer = _peer
+	active = true
+	is_host = false
+	lan_code = code.strip_edges().to_upper()
+	status_changed.emit("Connecting to %s..." % lan_code)
+	return ""
+
+
+## Leaves the room (and closes the router port).
+func leave() -> void:
+	_closing = true
+	if _peer:
+		_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	_peer = null
+	if _upnp:
+		_upnp.delete_port_mapping(port, "UDP")
+		_upnp = null
+	active = false
+	is_host = false
+	partner_id = 0
+	partner_ready = false
+	local_ready = false
+	in_game = false
+	main = null
+	remote = null
+	_nodes.clear()
+	_last.clear()
+	_closing = false
+
+
+func _exit_tree() -> void:
+	if _upnp_thread and _upnp_thread.is_started():
+		_upnp_thread.wait_to_finish()
+	leave()
+
+
+func _on_peer_connected(id: int) -> void:
+	if is_host and partner_id != 0:
+		return
+	partner_id = id
+	partner_joined.emit()
+	status_changed.emit("Your partner is here.")
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if id != partner_id:
+		return
+	partner_id = 0
+	partner_ready = false
+	partner_left.emit()
+	if in_game and main and is_host:
+		main.call("partner_left")
+
+
+func _on_connected() -> void:
+	partner_id = 1
+	partner_joined.emit()
+	status_changed.emit("Connected. Waiting for the host to start...")
+
+
+func _on_server_gone() -> void:
+	var was_playing := in_game
+	leave()
+	partner_left.emit()
+	if was_playing:
+		GameState.say("The host left the game.")
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+func _fail(reason: String) -> void:
+	leave()
+	join_failed.emit(reason)
+
+
+## The ping to the partner (ms), or -1.
+func ping() -> int:
+	if _peer == null or partner_id == 0:
+		return -1
+	var p: Object = _peer.call("get_peer", partner_id)
+	var rtt := ClassDB.class_get_integer_constant("ENetPacketPeer", "PEER_ROUND_TRIP_TIME")
+	return int(p.call("get_statistic", rtt)) if p else -1
+
+
+# --- lobby -----------------------------------------------------------------------
+
+## Host: start the game for both (same world, same difficulty).
+func start_game() -> void:
+	if not is_host or partner_id == 0:
+		return
+	GameState.new_game()
+	_rpc_start.rpc(GameState.run_seed, GameState.difficulty)
+	_begin(GameState.run_seed, GameState.difficulty)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_start(seed_value: int, diff: int) -> void:
+	_begin(seed_value, diff)
+
+
+func _begin(seed_value: int, diff: int) -> void:
+	GameState.difficulty = diff
+	GameState.new_game()
+	GameState.run_seed = seed_value
+	GameState.skip_intro = true
+	local_ready = false
+	partner_ready = false
+	in_game = true
+	_det_id = 0
+	_run_id = 0
+	game_starting.emit()
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/loading.tscn")
+
+
+## Behind the loading screen: the world is built here. Waits (awaitable)
+## until the partner's is too.
+func ready_to_play() -> void:
+	local_ready = true
+	_rpc_ready.rpc()
+	while active and not partner_ready:
+		await get_tree().process_frame
+	everyone_ready.emit()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_ready() -> void:
+	partner_ready = true
+
+
+# --- the game: objects ---------------------------------------------------------------
+
+## Called by main once the world is built: numbers every synced object in
+## tree order (the same on both machines: the world comes from the seed).
+func attach(game: Node) -> void:
+	main = game
+	_nodes.clear()
+	_last.clear()
+	var k := 0
+	for n in game.find_children("*", "", true, false):
+		if n.has_method("net_state") and not n.has_meta("net_id"):
+			_track(n, "s%d" % k)
+			k += 1
+	_track(GameState, "gs")
+
+
+## An id for a new synced object: deterministic spawns (daily food, both
+## machines do the same) or runtime ones (made by this player only).
+func next_id(deterministic: bool) -> String:
+	if deterministic:
+		_det_id += 1
+		return "d%d" % _det_id
+	_run_id += 1
+	return "p%d_%d" % [multiplayer.get_unique_id(), _run_id]
+
+
+## Starts syncing a node created after attach().
+func track(n: Node, id: String) -> void:
+	if active and main:
+		_track(n, id)
+
+
+func _track(n: Node, id: String) -> void:
+	n.set_meta("net_id", id)
+	_nodes[id] = n
+	_last[id] = n.net_state() if n.has_method("net_state") else {}
+	if n != GameState:
+		n.tree_exiting.connect(_on_node_gone.bind(id, n), CONNECT_ONE_SHOT)
+
+
+func node(id: String) -> Node:
+	var n: Node = _nodes.get(id)
+	return n if is_instance_valid(n) else null
+
+
+func id_of(n: Node) -> String:
+	return str(n.get_meta("net_id", "")) if n else ""
+
+
+func _on_node_gone(id: String, n: Node) -> void:
+	_nodes.erase(id)
+	_last.erase(id)
+	if not in_game or applying_remote or _closing or partner_id == 0:
+		return
+	if is_instance_valid(n) and n.is_queued_for_deletion():
+		_rpc_gone.rpc_id(partner_id, id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_gone(id: String) -> void:
+	var n := node(id)
+	_nodes.erase(id)
+	_last.erase(id)
+	if n:
+		applying_remote = true
+		n.queue_free()
+		applying_remote = false
+
+
+## A pickup made by this player (dropped, out of a crate): the partner gets
+## the same one.
+func spawned_pickup(id: String, item: String, pos: Vector3) -> void:
+	if active and in_game and partner_id != 0:
+		_rpc_spawn.rpc_id(partner_id, id, item, pos)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_spawn(id: String, item: String, pos: Vector3) -> void:
+	if main == null or node(id):
+		return
+	applying_remote = true
+	main.island.spawn_pickup(item, pos, id)
+	applying_remote = false
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_state(id: String, st: Dictionary) -> void:
+	var n := node(id)
+	if n == null:
+		return
+	_last[id] = st
+	applying_remote = true
+	n.apply_net_state(st)
+	applying_remote = false
+
+
+## Sends what changed.
+func _poll() -> void:
+	for id: String in _nodes.keys():
+		var n := node(id)
+		if n == null:
+			continue
+		var st: Dictionary = n.net_state()
+		if st.hash() != (_last.get(id, {}) as Dictionary).hash():
+			_last[id] = st
+			_rpc_state.rpc_id(partner_id, id, st)
+
+
+# --- the game: players, caveman, events ---------------------------------------------------
+
+func _process(delta: float) -> void:
+	if not active or not in_game or main == null or partner_id == 0:
+		return
+	_poll_t -= delta
+	if _poll_t <= 0.0:
+		_poll_t = POLL
+		_poll()
+	_pose_t -= delta
+	if _pose_t <= 0.0:
+		_pose_t = 1.0 / POSE_RATE
+		if main.player:
+			_rpc_pose.rpc_id(partner_id, main.player.net_pose())
+		if is_host and main.caveman:
+			_rpc_caveman.rpc_id(partner_id, main.caveman.net_snapshot())
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_pose(d: Dictionary) -> void:
+	if remote:
+		remote.push_pose(d)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_caveman(d: Dictionary) -> void:
+	if main and main.caveman:
+		main.caveman.apply_net_snapshot(d)
+
+
+## A noise the client made: the caveman lives on the host.
+func noise(pos: Vector3, loudness: float, source: String) -> void:
+	if active and in_game and not is_host and partner_id != 0 and not applying_remote:
+		_rpc_noise.rpc_id(partner_id, pos, loudness, source)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_noise(pos: Vector3, loudness: float, source: String) -> void:
+	applying_remote = false
+	NoiseBus.noise_made.emit(pos, loudness, source)
+
+
+## Something happened that the partner has to act on (caught, downed,
+## revived, a day lost, escaped...).
+func send(event: String, args: Array = []) -> void:
+	if active and in_game and partner_id != 0:
+		_rpc_event.rpc_id(partner_id, event, args)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_event(event: String, args: Array) -> void:
+	event_received.emit(event, args)
+	if main:
+		main.call("net_event", event, args)

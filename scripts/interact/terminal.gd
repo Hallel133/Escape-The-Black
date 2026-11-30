@@ -51,3 +51,14 @@ func interact(player: Player) -> void:
 	var screen := TerminalScreen.new()
 	get_tree().current_scene.add_child(screen)
 	await screen.run(player)
+
+
+# --- co-op ----------------------------------------------------------------------
+
+func net_state() -> Dictionary:
+	return {"aw": awake}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	if d.get("aw", false) and not awake:
+		wake()

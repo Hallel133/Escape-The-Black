@@ -160,3 +160,16 @@ func apply_fate(fate: String) -> void:
 			GameState.say("The leaf weaves itself into a satchel. You can carry two things now (%s swaps)." % how)
 			if player:
 				player.pocket_changed.emit(player.pocket)
+
+
+# --- co-op: one leaf per game, for the two of you -----------------------------
+
+func net_state() -> Dictionary:
+	return {"u": used}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	if d.get("u", false) and not used:
+		used = true
+		_light.light_energy = 0.5
+		Sfx.play_3d("leaf", global_position, 0.0)

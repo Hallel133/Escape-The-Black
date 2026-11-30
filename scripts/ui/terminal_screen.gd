@@ -30,7 +30,7 @@ const LOG := [
 
 const CREDITS := """ESCAPE THE BLACK
 
-version 1.1
+version 1.2
 
 
 

@@ -43,6 +43,8 @@ const BATTERY_LIFE := 180.0
 const FLASH_ENERGY := 3.2
 var _flicker_t := 0.0
 var input_locked := false
+## Co-op: the menu is open (the game doesn't pause for it).
+var menu_open := false
 ## Movement vector from the on-screen joystick (x = right, y = back).
 var touch_move := Vector2.ZERO
 var focus: Interactable = null
@@ -64,6 +66,14 @@ var climbing := false
 var _climb_id := 0
 ## Busy with an animated action (pouring, hammering...): you can look, not walk.
 var acting := false
+## Co-op: down on the ground (caught, collapsed) until your partner helps
+## you up; hauling your partner up.
+var downed := false
+var reviving := false
+var _jumps := 0
+var _lands := 0
+var _land_hard := false
+var _acts := 0
 ## Riding a vehicle (boat, raft, helicopter, the UFO's beam): you sit at a
 ## seat on it and move with it every frame; you can still look around.
 var riding := false
@@ -168,7 +178,7 @@ func _apply_look() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if get_tree().paused or (input_locked and not riding):
+	if get_tree().paused or menu_open or (input_locked and not riding):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		add_look(event.relative * _mouse_sens)
@@ -190,7 +200,7 @@ func _physics_process(delta: float) -> void:
 		_apex_y = global_position.y
 		return
 	_update_focus()
-	if input_locked or get_tree().paused:
+	if input_locked or menu_open or get_tree().paused:
 		velocity = Vector3.ZERO
 		# Climbing, hiding, cutscenes: being carried down isn't falling.
 		if not get_tree().paused:
@@ -254,6 +264,7 @@ func _physics_process(delta: float) -> void:
 		_coyote = 0.0
 		crouching = false
 		velocity.y = JUMP_VELOCITY
+		_jumps += 1
 		_land_dip = 0.06
 		Sfx.play("step", -12.0, 0.8)
 		NoiseBus.emit_noise(global_position, 0.35, "player")
@@ -269,6 +280,8 @@ func _physics_process(delta: float) -> void:
 		Sfx.play("step", lerpf(-12.0, -2.0, clampf(fall_speed / 14.0, 0.0, 1.0)), 0.75)
 		landed.emit(fall_speed)
 		fell.emit(height, fall_speed)
+		_lands += 1
+		_land_hard = fall_speed > HARD_LANDING
 		if fall_speed > HARD_LANDING:
 			fall_down(clampf((height - 2.0) / 8.0, 0.0, 1.0))
 			return
@@ -715,6 +728,20 @@ func exit_hide() -> void:
 
 
 ## Used when caught: leave the hiding spot without moving.
+## Co-op: what the partner needs to show you (RemotePlayer.push_pose).
+func net_pose() -> Dictionary:
+	if acting and not _was_acting:
+		_acts += 1
+	_was_acting = acting
+	return {"p": global_position, "y": _yaw, "pi": _pitch, "c": crouching, "f": flashlight_on and battery > 0.0,
+		"cl": climbing, "dn": downed, "h": held, "hd": Net.id_of(hidden_in) if hidden_in else "",
+		"a": acting, "rv": reviving, "fl": is_on_floor() or climbing, "vy": velocity.y,
+		"j": _jumps, "l": _lands, "lh": _land_hard, "i": _acts}
+
+
+var _was_acting := false
+
+
 func force_unhide() -> void:
 	if hidden_in:
 		Sfx.set_muffled(false)
