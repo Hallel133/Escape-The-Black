@@ -12,7 +12,34 @@ const MODEL_DIR := "res://assets/models/"
 const PBR_DIR := "res://assets/pbr/"
 ## How many metres one repeat of a scanned set covers (world triplanar).
 const PBR_METRES := {"planks": 2.0, "planks_dark": 2.0, "brick_wet": 2.0, "stone_wall": 2.5, "concrete": 2.5,
-	"sewer_concrete": 2.5, "tile_dirty": 1.5, "corrugated": 1.5, "thatch": 2.0, "logs": 1.5, "canvas": 1.0}
+	"sewer_concrete": 2.5, "tile_dirty": 1.5, "corrugated": 1.5, "thatch": 2.0, "logs": 1.5, "canvas": 1.0,
+	"steel_brushed": 0.6, "steel_scratched": 1.2, "steel_worn": 2.0, "painted_metal": 1.5, "green_metal": 1.2,
+	"metal_grate": 1.0}
+## Metal finishes: the scanned/generated set, a tint (the specular colour of
+## the metal: brass is yellow, copper red, blackened steel dark) and how big
+## one repeat is. Each has a real metal channel (arm.jpg blue), so the
+## flashlight catches every scratch.
+const METALS := {
+	"lib_steel": ["steel_brushed", Color(1, 1, 1)],
+	"lib_steel_dark": ["steel_brushed", Color(0.2, 0.2, 0.21)],
+	"lib_brass": ["steel_brushed", Color(1.0, 0.76, 0.4)],
+	"lib_copper": ["steel_brushed", Color(0.97, 0.6, 0.44)],
+	"lib_steel_worn": ["steel_worn", Color(1, 1, 1)],
+	"lib_steel_worn_dark": ["steel_worn", Color(0.45, 0.45, 0.47)],
+	"lib_tread": ["steel_scratched", Color(1, 1, 1)],
+	"lib_painted_metal": ["painted_metal", Color(1, 1, 1)],
+	"lib_green_metal": ["green_metal", Color(1, 1, 1)],
+	"lib_iron_rusty": ["rust_metal", Color(1, 1, 1)],
+	"lib_iron_grimy": ["rust_metal", Color(0.42, 0.37, 0.32)],
+	"lib_grate": ["metal_grate", Color(1, 1, 1)],
+}
+## Flat metal colours in the Blender models (items, vehicles) and the finish
+## that replaces them in the game.
+const METAL_FOR := {"steel": "lib_steel", "nail": "lib_steel", "machete_blade": "lib_steel",
+	"brass": "lib_brass", "copper": "lib_copper", "torch_metal": "lib_steel_dark",
+	"oil_tin": "lib_green_metal", "rusty_iron": "lib_iron_rusty", "crowbar_red": "lib_painted_metal",
+	"booster_grey": "lib_steel_worn", "motor_grey": "lib_steel_worn_dark", "heli_dark": "lib_steel_worn_dark",
+	"ufo_hull": "lib_steel", "ufo_seam": "lib_steel_dark"}
 ## Downloaded photo models (Poly Haven, CC0): assets/models/scan/<id>/<id>.gltf,
 ## one mesh each, standing on its origin (tools/assets/process_models.py).
 const SCAN_DIR := "res://assets/models/scan/"
@@ -161,8 +188,38 @@ func terrain() -> ShaderMaterial:
 	return m
 
 
+## A metal finish (see METALS). `world` false: the texture follows the
+## object (items you carry); true: it stays put in the world (structures).
+func metal(name: String, world := false) -> Material:
+	var e: Array = METALS[name]
+	var set_name: String = e[0]
+	if has_pbr(set_name):
+		return surface(set_name, e[1], 0.4, 1.0, 1.0, world)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.56, 0.57, 0.58) * e[1]
+	m.metallic = 1.0
+	m.roughness = 0.4
+	return m
+
+
+## What replaces an imported model material in the game: the shared
+## `lib_*` textures, and the real metal finishes for flat metal colours.
+func _replacement(m: Material) -> Material:
+	if m == null:
+		return null
+	var n := m.resource_name
+	if n.begins_with("lib_"):
+		return lib(n)
+	var base := n.get_slice(".", 0)
+	if METAL_FOR.has(base):
+		return metal(METAL_FOR[base])
+	return null
+
+
 ## Material used in place of a Blender `lib_*` material.
 func lib(name: String) -> Material:
+	if METALS.has(name):
+		return metal(name)
 	match name:
 		"lib_bark":
 			return surface("bark")
@@ -330,11 +387,9 @@ func _apply_lib(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		for i in mi.mesh.get_surface_count():
-			var m := mi.mesh.surface_get_material(i)
-			if m and m.resource_name.begins_with("lib_"):
-				var replacement := lib(m.resource_name)
-				if replacement:
-					mi.set_surface_override_material(i, replacement)
+			var replacement := _replacement(mi.mesh.surface_get_material(i))
+			if replacement:
+				mi.set_surface_override_material(i, replacement)
 	for c in node.get_children():
 		_apply_lib(c)
 
@@ -361,11 +416,9 @@ func mesh(name: String) -> Mesh:
 	if mi:
 		result = mi.mesh.duplicate() as Mesh
 		for i in result.get_surface_count():
-			var m := result.surface_get_material(i)
-			if m and m.resource_name.begins_with("lib_"):
-				var replacement := lib(m.resource_name)
-				if replacement:
-					result.surface_set_material(i, replacement)
+			var replacement := _replacement(result.surface_get_material(i))
+			if replacement:
+				result.surface_set_material(i, replacement)
 	root.free()
 	_meshes[name] = result
 	return result

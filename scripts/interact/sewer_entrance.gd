@@ -85,8 +85,9 @@ func _grate_mat() -> Material:
 	g.albedo_texture = Assets.tex("grate")
 	g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	g.alpha_scissor_threshold = 0.5
-	g.metallic = 0.6
-	g.roughness = 0.5
+	g.albedo_color = Color(0.62, 0.58, 0.54)
+	g.metallic = 0.9
+	g.roughness = 0.45
 	g.uv1_scale = Vector3(2.0, 2.0, 2.0)
 	return g
 

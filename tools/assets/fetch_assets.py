@@ -52,7 +52,20 @@ TEXTURES = {
     "charred": ("burned_ground_01", "1k"),
     "mud": ("mud_forest", "1k"),
     "lichen_rock": ("lichen_rock", "1k"),
+    # metals (v1.2): bare scratched steel, worn plate, painted and rusted
+    "steel_scratched": ("metal_plate", "1k"),
+    "steel_worn": ("metal_plate_02", "1k"),
+    "painted_metal": ("rusty_painted_metal", "1k"),
+    "green_metal": ("green_metal_rust", "1k"),
+    "metal_grate": ("metal_grate_rusty", "1k"),
 }
+
+# The metallic channel (blue of arm.jpg). Poly Haven's "arm" leaves it black,
+# so metals would render like plastic: sets that come with a Metal map get
+# it written in; the rusted and painted ones get it derived from the photo
+# (bare grey steel is metal, rust and paint are not).
+METAL_MAP = {"steel_scratched", "steel_worn", "metal_grate"}
+METAL_DERIVED = {"corrugated", "rust_metal", "pipe_rust", "painted_metal", "green_metal"}
 
 # Models (Poly Haven ids). Small props and items as they come; heavy scans
 # are decimated afterwards (tools/assets/process_models.py).
@@ -118,6 +131,40 @@ def fetch_textures(credits):
             url = files[key][res]["jpg"]["url"]
             open(os.path.join(out, dst), "wb").write(get(url))
         print("texture:", game, "<-", ph, res)
+    for game in sorted(METAL_MAP | METAL_DERIVED):
+        metal_channel(game, *TEXTURES[game])
+
+
+def metal_channel(game, ph, res):
+    """Writes the metallic mask into the blue channel of the set's arm.jpg."""
+    import numpy as np
+    from PIL import Image
+    out = os.path.join(PBR, game)
+    arm_path = os.path.join(out, "arm.jpg")
+    arm = np.asarray(Image.open(arm_path).convert("RGB")).astype(np.float32) / 255.0
+    if game in METAL_MAP:
+        files = get_json("https://api.polyhaven.com/files/" + ph)
+        url = files["Metal"][res]["png" if "png" in files["Metal"][res] else "jpg"]["url"]
+        import io
+        metal = np.asarray(Image.open(io.BytesIO(get(url))).convert("L").resize(
+            (arm.shape[1], arm.shape[0]), Image.BILINEAR)).astype(np.float32) / 255.0
+    else:
+        diff = np.asarray(Image.open(os.path.join(out, "diff.jpg")).convert("RGB").resize(
+            (arm.shape[1], arm.shape[0]), Image.BILINEAR)).astype(np.float32) / 255.0
+        mx, mn = diff.max(axis=2), diff.min(axis=2)
+        sat = (mx - mn) / np.maximum(mx, 1e-3)
+        rough = arm[..., 1]
+        # Grey (unsaturated), not black, and not chalky-rough: exposed steel.
+        grey = np.clip((0.32 - sat) / 0.18, 0.0, 1.0)
+        lit = np.clip((mx - 0.12) / 0.15, 0.0, 1.0)
+        smooth = np.clip((0.92 - rough) / 0.3, 0.0, 1.0)
+        metal = grey * lit * smooth
+        from PIL import ImageFilter
+        metal = np.asarray(Image.fromarray((metal * 255).astype(np.uint8)).filter(
+            ImageFilter.GaussianBlur(1.2))).astype(np.float32) / 255.0
+    arm[..., 2] = metal
+    Image.fromarray((arm * 255.0 + 0.5).astype(np.uint8)).save(arm_path, quality=92)
+    print("metal:", game, "%.0f%% metal" % (metal.mean() * 100.0))
 
 
 def fetch_models(credits):

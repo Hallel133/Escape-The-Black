@@ -380,6 +380,8 @@ func surface_at(p: Vector3) -> String:
 			var fh := far_island.height_at(p.x, p.z)
 			return "wood" if p.y > fh + 0.3 else ("sand" if fh < 1.25 else "grass")
 	var h := height_at(p.x, p.z)
+	if p.y > h + 6.0 and Vector2(p.x, p.z).distance_to(TOWER) < 2.5:
+		return "metal"
 	if p.y > h + 0.3:
 		return "wood"
 	return "sand" if h < 1.25 else "grass"
@@ -439,6 +441,23 @@ func _spot(pos: Vector3, tag := "open") -> void:
 		_open_spots.append(s)
 	else:
 		_gated_spots.append(s)
+
+
+## A reflection probe for an interior (Forward+ only): metal and wet
+## surfaces inside reflect the room and its lamp instead of the black sky.
+func _probe(c: Vector3, size: Vector3) -> void:
+	if not GameState.hq():
+		return
+	var p := ReflectionProbe.new()
+	p.size = size
+	p.position = c + Vector3(0, size.y * 0.5, 0)
+	p.origin_offset = Vector3(0, 1.4 - size.y * 0.5, 0)
+	p.interior = true
+	p.box_projection = true
+	p.update_mode = ReflectionProbe.UPDATE_ONCE
+	p.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	p.cull_mask = 1
+	nav.add_child(p)
 
 
 func _light(pos: Vector3, color: Color, energy: float, rng: float) -> OmniLight3D:
@@ -554,6 +573,7 @@ func _barrel(pos: Vector3) -> void:
 func _build_radio_hill() -> void:
 	var c := ground_v(RADIO)
 	_cabin("cabin_shack", c, 5.0, 4.0, 2.4, "w", _tex("planks", 0.6, Color(0.7, 0.72, 0.7)), _tex("rust_metal", 0.5, Color.WHITE, 0.6, 0.4))
+	_probe(c, Vector3(5.0, 2.4, 4.0))
 	_door(c + Vector3(-2.5, 0, -0.8), -PI / 2)
 	# Radio table.
 	var table := c + Vector3(1.6, 0, 0)
@@ -565,7 +585,7 @@ func _build_radio_hill() -> void:
 	radio.setup()
 	# Locker to hide in.
 	var locker := c + Vector3(1.9, 0, 1.45)
-	LowPoly.box(nav, Vector3(0.8, 2.0, 0.7), locker + Vector3(0, 1.0, 0), Color.WHITE, true, 0.0, 1, _tex("rust_metal", 1.0, Color(0.7, 0.8, 0.75), 0.6, 0.4))
+	LowPoly.box(nav, Vector3(0.8, 2.0, 0.7), locker + Vector3(0, 1.0, 0), Color.WHITE, true, 0.0, 1, Assets.metal("lib_green_metal", true))
 	_hide("Hide in the locker", locker, Vector3(0.95, 2.1, 0.85), c + Vector3(0.6, 0, 1.3), 1.5)
 	_spot(c + Vector3(-1.2, 0.05, -1.3))
 	_light(c + Vector3(0, 2.1, 0), Color(0.6, 0.8, 1.0), 0.3, 5.0)
@@ -582,7 +602,7 @@ func _build_radio_hill() -> void:
 		LowPoly.box(nav, Vector3(2.6, 0.1, 0.1), t + Vector3(0, 2.0 + i * 2.0, 1.2), Color.WHITE, false, 0.0, 1, metal)
 		LowPoly.box(nav, Vector3(0.1, 0.1, 2.6), t + Vector3(-1.2, 1.0 + i * 2.0, 0), Color.WHITE, false, 0.0, 1, metal)
 		LowPoly.box(nav, Vector3(0.1, 0.1, 2.6), t + Vector3(1.2, 1.0 + i * 2.0, 0), Color.WHITE, false, 0.0, 1, metal)
-	LowPoly.box(nav, Vector3(3.2, 0.2, 3.2), Vector3(t.x, top, t.z), Color.WHITE, true, 0.0, 1, _tex("planks", 0.7))
+	LowPoly.box(nav, Vector3(3.2, 0.2, 3.2), Vector3(t.x, top, t.z), Color.WHITE, true, 0.0, 1, Assets.metal("lib_tread", true))
 	# Railing: thin bars to look at, an invisible wall to stop falls.
 	# The -Z side (above the ladder) has a gap in the middle to climb through.
 	var rail := Color(0.45, 0.42, 0.38)
@@ -608,7 +628,7 @@ func _build_radio_hill() -> void:
 		nav.add_child(wall)
 		LowPoly.add_box_collision(wall, size)
 		for y: float in [0.6, 1.15]:
-			LowPoly.box(nav, Vector3(size.x, 0.06, size.z), mid + Vector3(0, y, 0), rail, false)
+			LowPoly.box(nav, Vector3(size.x, 0.06, size.z), mid + Vector3(0, y, 0), rail, false, 0.0, 1, Assets.metal("lib_steel_worn", true))
 		for k: float in [a, (a + b) * 0.5, b]:
 			LowPoly.box(nav, Vector3(0.06, 1.15, 0.06), deck + r[0] + along * k + Vector3(0, 0.58, 0), rail, false, 0.0, 1, metal)
 	LowPoly.mesh(nav, LowPoly.cylinder(0.05, 0.1, 8.0, 8), Color.WHITE, Vector3(t.x + 1.0, top + 4.0, t.z + 1.0), Vector3.ZERO, 0.0, metal)
@@ -631,7 +651,7 @@ func _build_radio_hill() -> void:
 		brace.basis = Basis.looking_at(at - foot)
 	var rungs := int((top - t.y - 0.1) / 0.3)
 	for i in rungs:
-		LowPoly.box(nav, Vector3(0.6, 0.04, 0.04), t + Vector3(0, 0.3 + i * 0.3, lz), Color.WHITE, false, 0.0, 1, metal)
+		LowPoly.box(nav, Vector3(0.6, 0.04, 0.04), t + Vector3(0, 0.3 + i * 0.3, lz), Color.WHITE, false, 0.0, 1, Assets.metal("lib_steel", true))
 	# Climbing path (feet positions): stand at the foot, climb, step through
 	# the gap in the railing onto the deck. Down is the same path reversed.
 	var foot_pt := t + Vector3(0, 0.1, lz - 0.45)
@@ -712,6 +732,7 @@ func _build_lighthouse() -> void:
 func _build_shed() -> void:
 	var c := ground_v(SHED)
 	_cabin("cabin_shed", c, 4.0, 4.0, 2.4, "n", _tex("planks", 0.6, Color(0.8, 0.75, 0.7)), _tex("rust_metal", 0.5, Color.WHITE, 0.6, 0.4))
+	_probe(c, Vector3(4.0, 2.4, 4.0))
 	_door(c + Vector3(-0.8, 0, -2.0), 0.0, "key")
 	LowPoly.box(nav, Vector3(3.0, 0.08, 0.5), c + Vector3(0, 1.2, 1.6), Color.WHITE, false, 0.0, 1, _tex("planks", 0.7))
 	_spot(c + Vector3(1.0, 0.05, 1.0), "shed")
@@ -723,12 +744,13 @@ func _build_bunker() -> void:
 	var c := ground_v(BUNKER)
 	var concrete := _tex("concrete", 0.4)
 	LowPoly.room(nav, c, 6.0, 5.0, 2.5, "e", Color.WHITE, 1.6, Color.WHITE, concrete, concrete)
+	_probe(c, Vector3(6.0, 2.5, 5.0))
 	_door(c + Vector3(3.0, 0, -0.8), -PI / 2, "crowbar", false, Color(0.35, 0.35, 0.33))
 	# Cot and locker.
 	if LowPoly.prop(nav, "old_bed_frame", c + Vector3(-1.5, 0.0, -1.8), PI / 2, 1.0, true) == null:
 		LowPoly.box(nav, Vector3(2.0, 0.4, 0.9), c + Vector3(-1.5, 0.2, -1.8), Color.WHITE, true, 0.0, 1, _tex("rust_metal", 1.0, Color(0.6, 0.7, 0.55), 0.7, 0.3))
 	var locker := c + Vector3(-2.5, 0, 1.6)
-	LowPoly.box(nav, Vector3(0.7, 2.0, 0.8), locker + Vector3(0, 1.0, 0), Color.WHITE, true, 0.0, 1, _tex("rust_metal", 1.0, Color(0.7, 0.8, 0.75), 0.6, 0.4))
+	LowPoly.box(nav, Vector3(0.7, 2.0, 0.8), locker + Vector3(0, 1.0, 0), Color.WHITE, true, 0.0, 1, Assets.metal("lib_green_metal", true))
 	_hide("Hide in the locker", locker, Vector3(0.85, 2.1, 0.95), c + Vector3(-1.4, 0, 1.6), 1.5)
 	_spot(c + Vector3(1.5, 0.05, 1.5), "bunker")
 	_spot(c + Vector3(-1.5, 0.55, -1.8), "bunker")

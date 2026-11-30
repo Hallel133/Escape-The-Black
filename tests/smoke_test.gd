@@ -642,6 +642,29 @@ func _run() -> void:
 		check(AudioServer.get_bus_index(b) != -1, "audio bus %s" % b)
 	check(island.surface_at(island.underground.shafts["grate"].foot) == "concrete" and island.surface_at(island.ground(0, island.north_shore_z + 1.0)) == "sand", "footsteps know the ground (concrete below, sand on the beach)")
 
+	print("Metal")
+	var steel := Assets.metal("lib_steel") as ORMMaterial3D
+	check(steel != null and steel.metallic == 1.0 and steel.orm_texture != null, "steel is a real metal (textured ORM, metallic)")
+	if steel and steel.orm_texture:
+		var orm := steel.orm_texture.get_image()
+		if orm.is_compressed():
+			orm.decompress()
+		var bsum := 0.0
+		for k in 64:
+			bsum += orm.get_pixel((k * 37) % orm.get_width(), (k * 53) % orm.get_height()).b
+		check(bsum / 64.0 > 0.6, "its texture marks it as metal, but for the rust specks (%.2f)" % (bsum / 64.0))
+	var brass := Assets.metal("lib_brass") as BaseMaterial3D
+	check(brass.albedo_color.r > brass.albedo_color.b * 1.5, "brass is tinted gold")
+	var plug := Assets.instance("item_sparkplug")
+	var plug_metal := false
+	for mi in plug.find_children("*", "MeshInstance3D", true, false):
+		for i in (mi as MeshInstance3D).mesh.get_surface_count():
+			var o := (mi as MeshInstance3D).get_surface_override_material(i) as BaseMaterial3D
+			plug_metal = plug_metal or (o != null and o.metallic >= 0.99 and o is ORMMaterial3D)
+	plug.free()
+	check(plug_metal, "the spark plug's steel is swapped for the real metal finish")
+	check(island.surface_at(Vector3(Island.TOWER.x, island.height_at(Island.TOWER.x, Island.TOWER.y) + 9.15, Island.TOWER.y)) == "metal", "the tower deck rings like metal underfoot")
+
 	print("Nightmare")
 	await _nightmare(island, player, caveman)
 

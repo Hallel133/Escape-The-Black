@@ -58,6 +58,11 @@ var _water: ShaderMaterial
 var _flicker: Array = []
 
 
+## Reflection probes at the lamps (Forward+), at most this many.
+const MAX_PROBES := 10
+var _probes := 0
+
+
 func build(owner_island: Island, seed_value: int) -> void:
 	island = owner_island
 	_rng.seed = seed_value * 31 + 7
@@ -74,8 +79,9 @@ func build(owner_island: Island, seed_value: int) -> void:
 	g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	g.alpha_scissor_threshold = 0.5
 	g.cull_mode = BaseMaterial3D.CULL_DISABLED
-	g.metallic = 0.6
-	g.roughness = 0.5
+	g.albedo_color = Color(0.62, 0.58, 0.54)
+	g.metallic = 0.9
+	g.roughness = 0.45
 	g.uv1_triplanar = true
 	g.uv1_world_triplanar = true
 	g.uv1_scale = Vector3.ONE * 0.9
@@ -398,6 +404,17 @@ func _tube(at: Vector3, along_z: bool) -> void:
 		tube.visible = false
 	elif _rng.randf() < 0.3:
 		_flicker.append([light, tube, 2.2])
+	if not dead and GameState.hq() and _probes < MAX_PROBES:
+		# The lamp's green light on the wet brick, the water and the pipes.
+		_probes += 1
+		var probe := ReflectionProbe.new()
+		probe.size = Vector3(TILE * 2.0, 3.8, TILE * 2.0)
+		probe.position = at + Vector3(0, -1.6, 0)
+		probe.interior = true
+		probe.box_projection = true
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		nav.add_child(probe)
 
 
 ## A brick shaft going up from tile `t` with iron rungs on its wall.
@@ -411,15 +428,21 @@ func _build_shaft(name: String, t: Vector2i, yaw: float) -> void:
 	_box(Vector3(TILE, 0.4, TILE), c + Vector3(0, high, 0), _brick, false)
 	# Rungs on the wall the ladder is on.
 	var wall := Vector3(-sin(yaw), 0, -cos(yaw)) * -1.0
-	var metal := Assets.surface("rust_metal", Color.WHITE, 0.6, 0.4)
+	# Round iron bars, grimy from the damp: they catch a thin line of light.
+	var metal := Assets.metal("lib_iron_grimy", true)
+	var bar := CylinderMesh.new()
+	bar.top_radius = 0.019
+	bar.bottom_radius = 0.019
+	bar.height = 0.6
+	bar.radial_segments = 10
+	bar.rings = 1
 	for i in int(high / 0.35):
 		var rp := c - wall * (TILE * 0.5 - 0.15) + Vector3(0, 0.3 + i * 0.35, 0)
 		var r := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.6, 0.04, 0.04) if absf(wall.x) < 0.5 else Vector3(0.04, 0.04, 0.6)
-		r.mesh = bm
+		r.mesh = bar
 		r.material_override = metal
 		r.position = rp
+		r.rotation = Vector3(0, 0, PI / 2) if absf(wall.x) < 0.5 else Vector3(PI / 2, 0, 0)
 		nav.add_child(r)
 	var foot := c - wall * (TILE * 0.5 - 0.65) + Vector3(0, 0.1, 0)
 	var top := c - wall * (TILE * 0.5 - 0.55) + Vector3(0, high - 1.9, 0)
