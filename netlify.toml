@@ -1,0 +1,16 @@
+# Escape The Black, web version: a ready-made static site (no build step).
+[build]
+  publish = "."
+  command = ""
+
+[[headers]]
+  for = "/*.wasm"
+  [headers.values]
+    Content-Type = "application/wasm"
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/*.pck"
+  [headers.values]
+    Content-Type = "application/octet-stream"
+    Cache-Control = "public, max-age=604800"
