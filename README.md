@@ -14,4 +14,9 @@ Every push to this branch redeploys the site. No special headers are needed (thr
 Browsers block games opened straight from a file, so serve the folder:
 `python3 -m http.server`, then open http://localhost:8000.
 
-Co-op needs the desktop build; browsers can't open its connection.
+## Co-op in the browser
+Menu → **Co-op (2 players)** → *Host a game* gives a 6-letter room code (like ABC-123).
+Your partner opens the same site in their own browser, goes to Co-op and types the code.
+The two browsers meet through a free public introduction server (PeerJS) and then play directly
+(WebRTC). A browser can't play with the PC version. Some strict networks (school/office) may block
+the direct link.
