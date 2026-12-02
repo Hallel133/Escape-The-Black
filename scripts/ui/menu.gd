@@ -21,6 +21,7 @@ Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live
 The crowbar opens more than doors. Something runs under the island... and somewhere beyond it, another island.
 
 CO-OP: one player hosts (Co-op on the menu); the join code is in the lobby and the pause menu.
+Two PCs, or two browsers (the web version) - not one of each.
 If he catches one of you, the other has 30 seconds to help them up.
 
 PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
@@ -136,6 +137,7 @@ func _ready() -> void:
 	_build_lobby()
 	if Net.active:
 		Net.leave()
+	Net.run_page_hook()
 
 
 ## Co-op: one player hosts (their computer is the server; the code to join
@@ -160,7 +162,8 @@ func _build_lobby() -> void:
 	title.add_theme_color_override("font_color", Color(0.85, 0.15, 0.1))
 	col.add_child(title)
 	var how := Label.new()
-	how.text = "Host: your computer runs the game; give your friend the code.\nJoin: type the code your friend sees. If he catches one of you, the other has 30 seconds to help you up."
+	how.text = ("Host: open a room and give your friend the code (they play in their own browser).\n" if Net.web() else "Host: your computer runs the game; give your friend the code.\n") \
+		+ "Join: type the code your friend sees. If he catches one of you, the other has 30 seconds to help you up."
 	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	how.add_theme_font_size_override("font_size", 16)
 	how.modulate = Color(0.7, 0.7, 0.7)
@@ -178,7 +181,7 @@ func _build_lobby() -> void:
 	row.add_theme_constant_override("separation", 10)
 	col.add_child(row)
 	_code_edit = LineEdit.new()
-	_code_edit.placeholder_text = "XXXXX-XXXXX"
+	_code_edit.placeholder_text = "ABC-123" if Net.web() else "XXXXX-XXXXX"
 	_code_edit.custom_minimum_size = Vector2(260, 52)
 	_code_edit.add_theme_font_size_override("font_size", 24)
 	_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -214,6 +217,9 @@ func _on_host() -> void:
 
 
 func _show_codes() -> void:
+	if Net.web():
+		_lobby_codes.text = "Room code:  %s" % Net.lan_code
+		return
 	var t := "Same network:  %s" % Net.lan_code
 	if Net.internet_code != "":
 		t += "\nInternet:  %s" % Net.internet_code

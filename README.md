@@ -101,8 +101,14 @@ Main menu → **Co-op (2 players)**.
   is lost for both and you wake up side by side in his hut.
 * The pause menu doesn't stop the game in co-op. If the client leaves, the host carries on alone;
   if the host leaves, the game ends for the client.
-* Co-op needs the desktop (or Android) build: browsers can't open the connection, so the web build
-  has no co-op button.
+* **In the browser** (the web build) co-op works between two browsers: host a room, your partner
+  opens the game in their own browser and types the 6-letter room code (ABC-123). The two browsers
+  meet through a free public "introduction" server (PeerJS, `wss://0.peerjs.com`) and then play
+  directly over WebRTC; the server is only needed for the first seconds. A browser and a PC can't
+  play together (the PC uses its own connection). Some strict networks (school/office, some mobile
+  hotspots) may block the direct link.
+  To use your own introduction server instead: `python3 tools/signaling/server.py --port 9000` on a
+  host with a `wss://` address, and open the game with `?signal=wss://your.host/peerjs`.
 
 ## Health and hunger
 
@@ -208,6 +214,8 @@ godot --headless --path . res://tests/smoke_test.tscn
 # Co-op end to end: a host and a client game on this machine play through the shared parts
 # (codes, same world, moves, items, doors, progress, the caveman, down/revive, a lost day, leaving)
 GODOT=godot tools/run_net_test.sh
+# Co-op in the browser: two Chromium sessions host and join over WebRTC through a local signaling server
+GODOT=godot tools/run_web_coop_test.sh
 # The ragdoll on its own, the physical sewer covers, the survivor models and their animations
 godot --headless --path . res://tests/ragdoll_test.tscn
 godot --headless --path . res://tests/cover_test.tscn

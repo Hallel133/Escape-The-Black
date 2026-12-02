@@ -63,10 +63,19 @@ var _pose_t := 0.0
 var _det_id := 0
 var _run_id := 0
 var _closing := false
+var _link: WebRtcLink
 
 
 func supported() -> bool:
-	return not OS.has_feature("web") and ClassDB.class_exists("ENetMultiplayerPeer")
+	if web():
+		return ClassDB.class_exists("WebRTCMultiplayerPeer")
+	return ClassDB.class_exists("ENetMultiplayerPeer")
+
+
+## In the browser co-op goes over WebRTC (two browsers, see WebRtcLink);
+## on PC over ENet. The game sync on top is the same.
+func web() -> bool:
+	return OS.has_feature("web")
 
 
 func _ready() -> void:
@@ -138,10 +147,12 @@ static func lan_ip() -> String:
 # --- hosting / joining ---------------------------------------------------------
 
 ## Opens a room. Returns "" or what went wrong.
-func host() -> String:
+func host(room_code := "") -> String:
 	if not supported():
-		return "Multiplayer isn't available in the browser version."
+		return "Multiplayer isn't available here."
 	leave()
+	if web():
+		return _web_host(room_code if room_code != "" else _new_room_code())
 	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
 	var err := ERR_CANT_CREATE
 	for i in PORT_TRIES:
@@ -204,7 +215,13 @@ func _upnp_done(u: Object, ext: String, why: String) -> void:
 ## Joins a room by its code (or an IP address). Returns "" or what is wrong.
 func join(code: String) -> String:
 	if not supported():
-		return "Multiplayer isn't available in the browser version."
+		return "Multiplayer isn't available here."
+	if web():
+		var c := web_code(code)
+		if c == "":
+			return "That isn't a valid code (6 letters, like ABC-123)."
+		leave()
+		return _web_join(c)
 	var where := decode(code)
 	if where.is_empty():
 		return "That isn't a valid code."
@@ -225,6 +242,10 @@ func join(code: String) -> String:
 ## Leaves the room (and closes the router port).
 func leave() -> void:
 	_closing = true
+	if _link:
+		_link.close()
+		_link.queue_free()
+		_link = null
 	if _peer:
 		_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -254,6 +275,7 @@ func _exit_tree() -> void:
 func _on_peer_connected(id: int) -> void:
 	if is_host and partner_id != 0:
 		return
+	print("coop: partner connected (peer %d)" % id)
 	partner_id = id
 	partner_joined.emit()
 	status_changed.emit("Your partner is here.")
@@ -270,6 +292,8 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _on_connected() -> void:
+	if _link:
+		_link.done_signaling()
 	partner_id = 1
 	partner_joined.emit()
 	status_changed.emit("Connected. Waiting for the host to start...")
@@ -286,17 +310,113 @@ func _on_server_gone() -> void:
 
 
 func _fail(reason: String) -> void:
+	print("coop: failed: ", reason)
 	leave()
 	join_failed.emit(reason)
 
 
 ## The ping to the partner (ms), or -1.
 func ping() -> int:
-	if _peer == null or partner_id == 0:
+	if _peer == null or partner_id == 0 or web():
 		return -1
 	var p: Object = _peer.call("get_peer", partner_id)
 	var rtt := ClassDB.class_get_integer_constant("ENetPacketPeer", "PEER_ROUND_TRIP_TIME")
 	return int(p.call("get_statistic", rtt)) if p else -1
+
+
+# --- the browser: WebRTC rooms ----------------------------------------------------
+
+## A new room code for the web: six characters, shown as ABC-DEF.
+func _new_room_code() -> String:
+	var c := ""
+	for i in 6:
+		c += ALPHABET[randi() % ALPHABET.length()]
+	return c
+
+
+## A typed web code back to its six characters ("" if it isn't one).
+static func web_code(typed: String) -> String:
+	var c := typed.strip_edges().to_upper().replace("-", "").replace(" ", "").replace("O", "0").replace("I", "1").replace("L", "1")
+	if c.length() != 6:
+		return ""
+	for ch in c:
+		if ALPHABET.find(ch) == -1:
+			return ""
+	return c
+
+
+static func show_code(c: String) -> String:
+	return c.substr(0, 3) + "-" + c.substr(3) if c.length() == 6 else c
+
+
+func _web_host(code: String) -> String:
+	_link = WebRtcLink.new()
+	add_child(_link)
+	_link.failed.connect(_fail)
+	_link.status.connect(func(t: String): status_changed.emit(t))
+	var err := _link.host(code)
+	if err != "":
+		_link.queue_free()
+		_link = null
+		return err
+	_peer = _link.peer
+	multiplayer.multiplayer_peer = _peer
+	active = true
+	is_host = true
+	lan_code = show_code(code)
+	internet_code = ""
+	upnp_status = "Works from anywhere: your partner opens the game in their browser and types the code."
+	status_changed.emit("Opening the room...")
+	print("coop: hosting room ", lan_code)
+	return ""
+
+
+func _web_join(code: String) -> String:
+	_link = WebRtcLink.new()
+	add_child(_link)
+	_link.failed.connect(_fail)
+	_link.status.connect(func(t: String): status_changed.emit(t))
+	var err := _link.join(code)
+	if err != "":
+		_link.queue_free()
+		_link = null
+		return err
+	_peer = _link.peer
+	multiplayer.multiplayer_peer = _peer
+	active = true
+	is_host = false
+	lan_code = show_code(code)
+	status_changed.emit("Looking for room %s..." % lan_code)
+	print("coop: joining room ", lan_code)
+	return ""
+
+
+## Test hook (web): ?coop=host&code=XXXXXX opens that room and starts the
+## game as soon as the partner is in; ?coop=join&code=XXXXXX joins it.
+var _hook_done := false
+
+
+func run_page_hook() -> void:
+	if not web() or _hook_done:
+		return
+	_hook_done = true
+	var mode := WebRtcLink.page_param("coop")
+	var c := web_code(WebRtcLink.page_param("code"))
+	if mode == "" or c == "":
+		return
+	print("coop: page hook ", mode, " ", c)
+	if mode == "host":
+		var err := host(c)
+		if err != "":
+			print("coop: ", err)
+			return
+		partner_joined.connect(func():
+			await get_tree().create_timer(1.0).timeout
+			start_game(), CONNECT_ONE_SHOT)
+	else:
+		var err := join(c)
+		if err != "":
+			print("coop: ", err)
 
 
 # --- lobby -----------------------------------------------------------------------
@@ -323,6 +443,9 @@ func _begin(seed_value: int, diff: int) -> void:
 	local_ready = false
 	partner_ready = false
 	in_game = true
+	if _link:
+		_link.done_signaling()
+	print("coop: game starting (seed %d)" % seed_value)
 	_det_id = 0
 	_run_id = 0
 	game_starting.emit()
@@ -475,12 +598,22 @@ func _process(delta: float) -> void:
 func _rpc_pose(d: Dictionary) -> void:
 	if remote:
 		remote.push_pose(d)
+		_poses += 1
+		if _poses == 1 or _poses % 200 == 0:
+			print("coop: partner pose %d at %s" % [_poses, str(d.get("p", Vector3.ZERO))])
+
+
+var _poses := 0
+var _snapshots := 0
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_caveman(d: Dictionary) -> void:
 	if main and main.caveman:
 		main.caveman.apply_net_snapshot(d)
+		_snapshots += 1
+		if _snapshots == 1 or _snapshots % 200 == 0:
+			print("coop: caveman snapshot %d" % _snapshots)
 
 
 ## A noise the client made: the caveman lives on the host.

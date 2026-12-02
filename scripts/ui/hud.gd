@@ -507,7 +507,9 @@ func _refresh_coop() -> void:
 	if _coop_info == null or not Net.in_game:
 		return
 	var lines := []
-	if Net.is_host:
+	if Net.is_host and Net.web():
+		lines.append("ROOM CODE:  %s" % Net.lan_code)
+	elif Net.is_host:
 		lines.append("JOIN CODE (same network):  %s" % Net.lan_code)
 		if Net.internet_code != "":
 			lines.append("JOIN CODE (internet):  %s" % Net.internet_code)
