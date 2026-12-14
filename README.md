@@ -16,7 +16,7 @@ Browsers block games opened straight from a file, so serve the folder:
 
 ## Co-op in the browser
 Menu → **Co-op (2 players)** → *Host a game* gives a 6-letter room code (like ABC-123).
-Your partner opens the same site in their own browser, goes to Co-op and types the code.
-The two browsers meet through a free public introduction server (PeerJS) and then play directly
-(WebRTC). A browser can't play with the PC version. Some strict networks (school/office) may block
+Your partner opens the same site in their own browser, goes to Co-op and types the code (any way: ABC-123, abc123...) and presses Enter or Join. The host then presses Start.
+The two browsers meet through free public introduction servers (PeerJS and ntfy.sh, both at once)
+and then play directly (WebRTC). A browser can't play with the PC version. Some strict networks (school/office) may block
 the direct link.
