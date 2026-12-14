@@ -278,7 +278,7 @@ func _on_peer_connected(id: int) -> void:
 	print("coop: partner connected (peer %d)" % id)
 	partner_id = id
 	partner_joined.emit()
-	status_changed.emit("Your partner is here.")
+	status_changed.emit("Your partner is here. Press Start." if is_host else "Connected! Waiting for the host to press Start...")
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -366,7 +366,7 @@ func _web_host(code: String) -> String:
 	lan_code = show_code(code)
 	internet_code = ""
 	upnp_status = "Works from anywhere: your partner opens the game in their browser and types the code."
-	status_changed.emit("Opening the room...")
+	pass
 	print("coop: hosting room ", lan_code)
 	return ""
 

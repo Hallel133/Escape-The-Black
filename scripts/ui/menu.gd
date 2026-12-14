@@ -185,6 +185,15 @@ func _build_lobby() -> void:
 	_code_edit.custom_minimum_size = Vector2(260, 52)
 	_code_edit.add_theme_font_size_override("font_size", 24)
 	_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Any way you type it works (abc123, ABC-123, abc 123...): it's shown
+	# in capitals, and Enter joins.
+	_code_edit.text_changed.connect(func(t: String):
+		var up := t.to_upper()
+		if up != t:
+			var caret := _code_edit.caret_column
+			_code_edit.text = up
+			_code_edit.caret_column = caret)
+	_code_edit.text_submitted.connect(func(_t: String): _on_join())
 	row.add_child(_code_edit)
 	_join_btn = _add_button(row, "Join", _on_join)
 	_join_btn.custom_minimum_size = Vector2(140, 52)
@@ -200,6 +209,8 @@ func _build_lobby() -> void:
 	Net.partner_left.connect(_on_partner)
 	Net.join_failed.connect(func(why: String):
 		_lobby_status.text = why
+		_lobby_codes.text = ""
+		_start_btn.visible = false
 		_host_btn.disabled = false
 		_join_btn.disabled = false)
 
@@ -212,7 +223,8 @@ func _on_host() -> void:
 	_host_btn.disabled = true
 	_join_btn.disabled = true
 	_start_btn.visible = true
-	_lobby_status.text = "Room open (%s). Waiting for your partner..." % GameState.DIFFICULTY_NAMES[GameState.difficulty]
+	if not Net.web():
+		_lobby_status.text = "Room open (%s). Waiting for your partner..." % GameState.DIFFICULTY_NAMES[GameState.difficulty]
 	_show_codes()
 
 
@@ -227,6 +239,8 @@ func _show_codes() -> void:
 
 
 func _on_join() -> void:
+	if _join_btn.disabled:
+		return
 	var err := Net.join(_code_edit.text)
 	_lobby_status.text = err if err != "" else "Connecting..."
 	if err == "":

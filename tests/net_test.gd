@@ -40,6 +40,14 @@ class Driver extends Node:
 		check(c.length() == 11 and c[5] == "-" and back == ["192.168.1.23", 7781], "a join code packs the address and port (%s)" % c)
 		check(Net.decode("bad") == [] and Net.decode("10.0.0.5:7790") == ["10.0.0.5", 7790], "a typed IP works too, junk doesn't")
 		check(Net.decode(c.to_lower().replace("0", "o")) == back, "typing it in lower case or with O for 0 still works")
+		var plain := c.replace("-", "")
+		check(Net.decode(plain) == back and Net.decode(plain.to_lower()) == back and Net.decode(" " + c.to_lower() + " ") == back, "with or without the dash, capitals or not, spaces around: all the same code")
+		var web_forms := ["abc123", "ABC123", "abc-123", "ABC-123", " abc 123 ", "Abc-123"]
+		var all_same := true
+		for f in web_forms:
+			all_same = all_same and Net.web_code(f) == "ABC123"
+		check(all_same and Net.show_code("ABC123") == "ABC-123", "browser room codes: abc123 / ABC123 / abc-123 / ABC-123 all work")
+		check(Net.web_code("abc12") == "" and Net.web_code("abc-12345") == "", "a code of the wrong length is refused")
 		if role == "host":
 			await _host()
 		else:

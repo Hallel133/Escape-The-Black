@@ -1,47 +1,53 @@
 class_name WebRtcLink
 extends Node
 ## Co-op in the browser. Browsers can't host a server or speak UDP, so two
-## browsers meet through a public "introduction" server (PeerJS signaling,
-## wss://0.peerjs.com by default) and then talk directly over WebRTC.
+## browsers find each other through public "introduction" servers and then
+## talk directly over WebRTC. The result is a WebRTCMultiplayerPeer: Net
+## sets it as the multiplayer peer and all its sync works as over ENet.
 ##
-## The signaling server only passes three kinds of short messages between
-## the two players while they connect (OFFER, ANSWER, CANDIDATE); once the
-## WebRTC link is up it is closed, and the game runs peer to peer. The
-## result is a WebRTCMultiplayerPeer: Net sets it as the multiplayer peer
-## and all its sync works exactly as over ENet.
+## Introductions go through several servers at once (SignalBackend): the
+## PeerJS cloud and ntfy.sh. The room opens as soon as one of them is
+## reachable, the guest calls on every one, and the host answers on the
+## one the call arrived through - so one server being down or blocked on
+## your network doesn't stop co-op. Each side sends a single message: its
+## connection offer (or answer) with all its network candidates bundled.
+## Once the direct link is up the servers aren't needed any more.
 ##
-## Another server speaking the same protocol (tools/signaling/server.py)
-## can be used with the page parameter ?signal=wss://your.host/peerjs.
+## Page parameters (web): ?signal=peerjs or ?signal=ntfy uses only that
+## one; ?signal=ws(s)://host/peerjs uses your own PeerJS-compatible server
+## (tools/signaling/server.py).
 
 signal failed(reason: String)
 signal status(text: String)
 
-const DEFAULT_SIGNAL := "wss://0.peerjs.com/peerjs?key=peerjs"
 const ID_PREFIX := "escape-the-black-"
-const ICE := {"iceServers": [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]}
-## Seconds a joining player waits for the host to answer.
-const ANSWER_TIMEOUT := 20.0
-const HEARTBEAT := 5.0
+const ICE := {"iceServers": [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478"]}]}
+## How long candidates are collected before the offer/answer is sent.
+const GATHER := 1.5
+## A joining player waits this long for the host.
+const ANSWER_TIMEOUT := 30.0
+## And this long for the direct link once the host has answered.
+const LINK_TIMEOUT := 25.0
 
 var peer: WebRTCMultiplayerPeer
 var is_host := false
 var code := ""
-var _ws := WebSocketPeer.new()
 var _my_id := ""
 var _host_id := ""
-var _partner_sig_id := ""
+var _backends: Array[SignalBackend] = []
 var _conn: WebRTCPeerConnection
-var _open := false
-var _closed := false
-var _beat := 0.0
+var _partner_id := ""
+var _reply_via: SignalBackend
+var _call_id := ""
+var _answered := false
+var _local := {}           # {"type", "sdp"}
+var _cands: Array = []
+var _gather_t := -1.0
+var _sent_local := false
 var _wait := 0.0
-var _queue: Array = []  # messages waiting for the server's OPEN
-
-
-## The signaling server to use (the default, or ?signal= on the page).
-static func signal_url() -> String:
-	var custom := page_param("signal")
-	return custom if custom != "" else DEFAULT_SIGNAL
+var _link_wait := 0.0
+var _finished := false
+var _announced := false
 
 
 ## A parameter from the page's address (?name=value), web only.
@@ -52,16 +58,33 @@ static func page_param(name: String) -> String:
 	return str(v) if v != null else ""
 
 
-## Opens a room under `room_code`. Returns "" or what went wrong.
+func _make_backends() -> void:
+	var choice := page_param("signal")
+	if choice == "" or choice == "peerjs":
+		_backends.append(PeerJsSignal.new())
+	if choice == "" or choice == "ntfy":
+		_backends.append(NtfySignal.new())
+	if choice.begins_with("ws://") or choice.begins_with("wss://"):
+		_backends.append(PeerJsSignal.new(choice))
+	for b in _backends:
+		add_child(b)
+		b.opened.connect(_on_backend_ready.bind(b))
+		b.failed.connect(_on_backend_failed.bind(b))
+		b.message.connect(_on_message.bind(b))
+		b.open(_my_id)
+
+
+## Opens the room `room_code`. Returns "" or what went wrong.
 func host(room_code: String) -> String:
 	is_host = true
 	code = room_code
 	peer = WebRTCMultiplayerPeer.new()
-	var err := peer.create_server()
-	if err != OK:
-		return "Couldn't start the connection (%d)." % err
+	if peer.create_server() != OK:
+		return "Couldn't start the connection."
 	_my_id = ID_PREFIX + code
-	return _connect_signaling()
+	_make_backends()
+	status.emit("Connecting to the introduction servers...")
+	return ""
 
 
 ## Joins the room `room_code`.
@@ -69,29 +92,16 @@ func join(room_code: String) -> String:
 	is_host = false
 	code = room_code
 	peer = WebRTCMultiplayerPeer.new()
-	var err := peer.create_client(2)
-	if err != OK:
-		return "Couldn't start the connection (%d)." % err
+	if peer.create_client(2) != OK:
+		return "Couldn't start the connection."
 	_my_id = ID_PREFIX + "guest-" + str(randi() % 100000000)
 	_host_id = ID_PREFIX + code
-	var e := _connect_signaling()
-	if e != "":
-		return e
-	# Our side of the call: the offer goes to the host once the server
-	# has said hello.
+	_call_id = str(randi())
 	_conn = _new_connection(1)
 	_conn.create_offer()
+	_make_backends()
 	_wait = ANSWER_TIMEOUT
-	return ""
-
-
-func _connect_signaling() -> String:
-	var sep := "&" if signal_url().contains("?") else "?"
-	var url := signal_url() + "%sid=%s&token=%d" % [sep, _my_id.uri_encode(), randi()]
-	var err := _ws.connect_to_url(url)
-	if err != OK:
-		return "Couldn't reach the connection server."
-	print("coop: signaling ", url.get_slice("?", 0), " as ", _my_id)
+	status.emit("Connecting to the introduction servers...")
 	return ""
 
 
@@ -99,111 +109,135 @@ func _new_connection(peer_id: int) -> WebRTCPeerConnection:
 	var c := WebRTCPeerConnection.new()
 	c.initialize(ICE)
 	c.session_description_created.connect(_on_description.bind(c))
-	c.ice_candidate_created.connect(_on_candidate)
+	c.ice_candidate_created.connect(func(media: String, index: int, cand: String): _cands.append([media, index, cand]))
 	peer.add_peer(c, peer_id)
 	return c
 
 
 func _on_description(type: String, sdp: String, c: WebRTCPeerConnection) -> void:
 	c.set_local_description(type, sdp)
-	var to := _host_id if not is_host else _partner_sig_id
-	_send({"type": type.to_upper(), "dst": to, "payload": {"sdp": sdp}})
+	_local = {"type": type, "sdp": sdp}
+	_gather_t = GATHER  # send it once the candidates are in
 
 
-func _on_candidate(media: String, index: int, cand: String) -> void:
-	var to := _host_id if not is_host else _partner_sig_id
-	_send({"type": "CANDIDATE", "dst": to, "payload": {"media": media, "index": index, "candidate": cand}})
+func _ready_backends() -> Array:
+	return _backends.filter(func(b: SignalBackend): return b.is_ready)
 
 
-func _send(msg: Dictionary) -> void:
-	if _closed:
+func _on_backend_ready(b: SignalBackend) -> void:
+	if is_host and not _announced:
+		_announced = true
+		status.emit("Room open. Waiting for your partner...")
+	elif not is_host:
+		status.emit("Looking for the room...")
+		# A server that came up after the offer was ready gets it too.
+		if _sent_local:
+			b.send(_host_id, _offer_message())
+
+
+func _on_backend_failed(_reason: String, _b: SignalBackend) -> void:
+	for b in _backends:
+		if not b.is_failed:
+			return
+	if _finished or _connected():
 		return
-	if not _open:
-		_queue.append(msg)
-		return
-	_ws.send_text(JSON.stringify(msg))
+	_finished = true
+	var why := []
+	for b in _backends:
+		why.append(b.label)
+	failed.emit("Can't reach the connection servers (%s). Your network or device may be blocking them - try another network." % ", ".join(why))
 
 
-func _process(delta: float) -> void:
-	if _closed:
+func _offer_message() -> Dictionary:
+	return {"type": "OFFER", "call": _call_id, "sdp": _local.get("sdp", ""), "cands": _cands}
+
+
+func _on_message(from: String, msg: Dictionary, via: SignalBackend) -> void:
+	var type := str(msg.get("type", ""))
+	if is_host and type == "OFFER":
+		if _partner_id != "" and (from != _partner_id or str(msg.get("call", "")) != _call_id):
+			return  # a second guest, or the same offer through another server
+		if _partner_id == from:
+			return
+		_partner_id = from
+		_call_id = str(msg.get("call", ""))
+		_reply_via = via
+		print("coop: call from %s via %s" % [from, via.label])
+		status.emit("Your partner found the room. Connecting directly...")
+		_conn = _new_connection(2)
+		_conn.set_remote_description("offer", str(msg.get("sdp", "")))
+		_add_cands(msg.get("cands", []))
+		_link_wait = LINK_TIMEOUT
+	elif type == "CANDIDATE":
+		# A late network candidate (PeerJS sends them one by one).
+		if _conn and str(msg.get("call", "")) == _call_id and (from == _partner_id or from == _host_id):
+			_add_cands(msg.get("cands", []))
+	elif not is_host and type == "ANSWER" and from == _host_id and str(msg.get("call", "")) == _call_id:
+		if _answered:
+			return
+		_answered = true
+		print("coop: answer via ", via.label)
+		status.emit("Host found. Connecting directly...")
+		_conn.set_remote_description("answer", str(msg.get("sdp", "")))
+		_add_cands(msg.get("cands", []))
+		_wait = 0.0
+		_link_wait = LINK_TIMEOUT
+
+
+func _add_cands(list) -> void:
+	if typeof(list) != TYPE_ARRAY:
 		return
-	_ws.poll()
-	var state := _ws.get_ready_state()
-	if state == WebSocketPeer.STATE_OPEN:
-		while _ws.get_available_packet_count() > 0:
-			_on_message(_ws.get_packet().get_string_from_utf8())
-		_beat -= delta
-		if _beat <= 0.0 and _open:
-			_beat = HEARTBEAT
-			_ws.send_text(JSON.stringify({"type": "HEARTBEAT"}))
-	elif state == WebSocketPeer.STATE_CLOSED and not _open:
-		_closed = true
-		failed.emit("Couldn't reach the connection server. Check your internet connection.")
-		return
-	if _wait > 0.0:
-		_wait -= delta
-		if _wait <= 0.0 and not _connected():
-			_closed = true
-			failed.emit("No game with that code (or your networks can't reach each other).")
+	for c in list:
+		if typeof(c) == TYPE_ARRAY and c.size() == 3:
+			_conn.add_ice_candidate(str(c[0]), int(c[1]), str(c[2]))
 
 
 func _connected() -> bool:
 	return _conn != null and _conn.get_connection_state() == WebRTCPeerConnection.STATE_CONNECTED
 
 
-func _on_message(text: String) -> void:
-	var msg = JSON.parse_string(text)
-	if typeof(msg) != TYPE_DICTIONARY:
+func _process(delta: float) -> void:
+	if _finished:
 		return
-	var type: String = str(msg.get("type", ""))
-	var payload = msg.get("payload", {})
-	match type:
-		"OPEN":
-			_open = true
-			_beat = HEARTBEAT
-			status.emit("Room open." if is_host else "Calling the host...")
-			for m in _queue:
-				_ws.send_text(JSON.stringify(m))
-			_queue.clear()
-		"ID-TAKEN":
-			_closed = true
-			failed.emit("That room code is already in use. Try again.")
-		"ERROR":
-			_closed = true
-			failed.emit("The connection server refused: %s" % str(payload.get("msg", "")) if typeof(payload) == TYPE_DICTIONARY else "error")
-		"OFFER":
-			if not is_host:
-				return
-			if _conn != null and _partner_sig_id != str(msg.get("src", "")):
-				return  # already have a partner (two players at most)
-			_partner_sig_id = str(msg.get("src", ""))
-			_conn = _new_connection(2)
-			_conn.set_remote_description("offer", str(payload.get("sdp", "")))
-			print("coop: offer from ", _partner_sig_id)
-		"ANSWER":
-			if _conn and not is_host:
-				_conn.set_remote_description("answer", str(payload.get("sdp", "")))
-				print("coop: answer from the host")
-		"CANDIDATE":
-			if _conn and typeof(payload) == TYPE_DICTIONARY:
-				_conn.add_ice_candidate(str(payload.get("media", "")), int(payload.get("index", 0)), str(payload.get("candidate", "")))
-		"EXPIRE":
-			if not is_host and not _connected():
-				_closed = true
-				failed.emit("No game with that code.")
+	if _gather_t > 0.0:
+		_gather_t -= delta
+		if _gather_t <= 0.0 and not _sent_local:
+			_sent_local = true
+			if is_host:
+				_reply_via.send(_partner_id, {"type": "ANSWER", "call": _call_id, "sdp": _local.get("sdp", ""), "cands": _cands})
+			else:
+				for b in _ready_backends():
+					b.send(_host_id, _offer_message())
+	if _connected():
+		return
+	if _conn and _conn.get_connection_state() == WebRTCPeerConnection.STATE_FAILED:
+		_finished = true
+		failed.emit("Found each other, but your networks block a direct connection.")
+		return
+	if _wait > 0.0:
+		_wait -= delta
+		if _wait <= 0.0:
+			_finished = true
+			failed.emit("No room found with that code. Check the code, and that the host's room is still open.")
+			return
+	if _link_wait > 0.0:
+		_link_wait -= delta
+		if _link_wait <= 0.0:
+			_finished = true
+			failed.emit("Found each other, but couldn't connect directly (your networks may block it).")
 
 
-## The players found each other: the introduction server isn't needed any
-## more (the game goes on even if it goes down).
+## The direct link is up: the introduction servers aren't needed any more.
 func done_signaling() -> void:
 	_wait = 0.0
-	if not _closed:
-		_closed = true
-		_ws.close()
+	_link_wait = 0.0
+	for b in _backends:
+		b.close()
 
 
 func close() -> void:
-	_closed = true
-	_ws.close()
+	_finished = true
+	for b in _backends:
+		b.close()
 	if peer:
 		peer.close()

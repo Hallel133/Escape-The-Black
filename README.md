@@ -102,9 +102,12 @@ Main menu → **Co-op (2 players)**.
 * The pause menu doesn't stop the game in co-op. If the client leaves, the host carries on alone;
   if the host leaves, the game ends for the client.
 * **In the browser** (the web build) co-op works between two browsers: host a room, your partner
-  opens the game in their own browser and types the 6-letter room code (ABC-123). The two browsers
-  meet through a free public "introduction" server (PeerJS, `wss://0.peerjs.com`) and then play
-  directly over WebRTC; the server is only needed for the first seconds. A browser and a PC can't
+  opens the game in their own browser and types the 6-character room code (any way: `ABC-123`,
+  `abc123`, `abc-123`...). The two browsers meet through free public "introduction" servers, used
+  together so one being down or blocked doesn't matter: the PeerJS cloud (`wss://0.peerjs.com`,
+  which only relays messages in the official PeerJS format, so the game speaks it) and ntfy.sh
+  (ordinary HTTPS port). Then they play directly over WebRTC; the servers are only needed for the
+  first seconds. The lobby says which step failed if it can't connect. A browser and a PC can't
   play together (the PC uses its own connection). Some strict networks (school/office, some mobile
   hotspots) may block the direct link.
   To use your own introduction server instead: `python3 tools/signaling/server.py --port 9000` on a
