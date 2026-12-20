@@ -20,3 +20,16 @@ Your partner opens the same site in their own browser, goes to Co-op and types t
 The two browsers meet through free public introduction servers (PeerJS and ntfy.sh, both at once)
 and then play directly (WebRTC). A browser can't play with the PC version. Some strict networks (school/office) may block
 the direct link.
+
+## Relay server (when a VPN or a strict network blocks the direct link)
+If the lobby says "Found each other, but couldn't connect directly", the game can go through a
+relay instead. Set one up once:
+1. Sign up for free at **metered.ca** → *TURN Server* → create an app (pick a name, e.g.
+   `escapetheblack`; your app address becomes `escapetheblack.metered.live`).
+2. In the app's dashboard, copy its **API key**.
+3. On GitHub, open this branch's **`turn.json`** → the pencil (Edit) → fill in:
+   `"app": "escapetheblack"` and `"apiKey": "<the key>"` → **Commit changes**.
+Netlify redeploys by itself; the game then uses the relay whenever a direct link fails.
+(The key is visible to anyone who opens the site's files - that is how browser games use relays.
+You can restrict or regenerate it any time in the Metered dashboard.)
+
