@@ -69,6 +69,7 @@ func push_pose(d: Dictionary) -> void:
 	var hid: String = d.get("hd", "")
 	hidden_in = Net.node(hid) as HideSpot if hid != "" else null
 	if body:
+		body.set_held(held)
 		body.crouching = crouching
 		body.climbing = climbing
 		body.acting = d.get("a", false)

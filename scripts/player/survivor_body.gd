@@ -40,6 +40,8 @@ var flashlight_on := true
 var _current := ""
 var _one_shot := 0.0
 var _limp_t := 0.0
+var _held_id := ""
+var _held_att: BoneAttachment3D
 
 
 ## Bends the spine, chest and neck to where the player looks (after the
@@ -68,7 +70,10 @@ func setup(v: String) -> SurvivorBody:
 func _ready() -> void:
 	model = Assets.instance(variant)
 	if model == null:
+		push_warning("SurvivorBody: no model for '%s' (asset excluded from this export?)" % variant)
+		print("coop: survivor body FAILED to load model '%s'" % variant)
 		return
+	print("coop: survivor body loaded '%s'" % variant)
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	var skels := model.find_children("*", "Skeleton3D", true, false)
@@ -101,7 +106,31 @@ func _ready() -> void:
 		att.add_child(torch)
 		var light_rest := Transform3D(Basis(Vector3.RIGHT, -PI / 2), TORCH_REST)
 		torch.transform = skeleton.get_bone_global_rest(hand).affine_inverse() * light_rest
+	# Whatever is in their other hand (the tool/item they're holding), so
+	# an item doesn't just vanish when your partner picks it up.
+	var hand_l := skeleton.find_bone("hand.L")
+	if hand_l != -1:
+		_held_att = BoneAttachment3D.new()
+		_held_att.bone_name = "hand.L"
+		skeleton.add_child(_held_att)
 	_play("idle")
+
+
+## Updates what's shown in their free hand (the item they're holding, or
+## nothing). Safe to call every frame; it only rebuilds on a real change.
+func set_held(id: String) -> void:
+	if id == _held_id or _held_att == null:
+		return
+	_held_id = id
+	for c in _held_att.get_children():
+		c.queue_free()
+	if id != "":
+		var m := LowPoly.item_model(id)
+		if m:
+			m.name = "Held"
+			m.scale = Vector3.ONE * 0.6
+			m.rotation = Vector3(0, 0, -PI / 2)
+			_held_att.add_child(m)
 
 
 func _process(delta: float) -> void:

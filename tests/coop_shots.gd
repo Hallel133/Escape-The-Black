@@ -48,6 +48,23 @@ class Shots extends Node:
 		await sync("placed")
 		await get_tree().create_timer(2.0).timeout
 		await save("01_%s_sees_partner" % role)
+		# The host picks something up; the client should see it in their hand
+		# (not just vanish from the world).
+		if role == "host":
+			var nearest: Pickup = null
+			var best := INF
+			for n in m.island.dyn.get_children():
+				if n is Pickup:
+					var dist: float = (n as Pickup).global_position.distance_to(me)
+					if dist < best:
+						best = dist
+						nearest = n
+			if nearest:
+				m.player.take_item(nearest)
+		await get_tree().create_timer(0.5).timeout
+		await sync("took")
+		await get_tree().create_timer(1.0).timeout
+		await save("02_%s_sees_held_item" % role)
 		# The host walks off; the client watches.
 		if role == "host":
 			for i in 40:
@@ -56,7 +73,7 @@ class Shots extends Node:
 			Input.action_release("move_forward")
 		await get_tree().create_timer(0.6).timeout
 		if role == "client":
-			await save("02_client_sees_host_walk")
+			await save("03_client_sees_host_walk")
 		await sync("walked")
 		# Down: the host goes down, the client sees it and helps.
 		if role == "host":
@@ -68,14 +85,14 @@ class Shots extends Node:
 			var dd: Vector3 = p - m.player.global_position
 			m.player.set_look(atan2(-dd.x, -dd.z), -0.45)
 			await get_tree().create_timer(1.0).timeout
-			await save("03_client_sees_host_down")
+			await save("04_client_sees_host_down")
 		else:
-			await save("03_host_is_down")
+			await save("04_host_is_down")
 		await sync("down")
 		if role == "client":
 			Net.send("revive")
 		await get_tree().create_timer(2.5).timeout
-		await save("04_%s_after_revive" % role)
+		await save("05_%s_after_revive" % role)
 		await sync("done")
 		Net.leave()
 		get_tree().quit()
