@@ -212,7 +212,7 @@ func _process(delta: float) -> void:
 		return
 	if _conn and _conn.get_connection_state() == WebRTCPeerConnection.STATE_FAILED:
 		_finished = true
-		failed.emit("Found each other, but your networks block a direct connection.")
+		failed.emit("Found each other, but couldn't connect directly. If either of you uses a VPN (or a browser VPN), turn it off and try again.")
 		return
 	if _wait > 0.0:
 		_wait -= delta
@@ -224,7 +224,7 @@ func _process(delta: float) -> void:
 		_link_wait -= delta
 		if _link_wait <= 0.0:
 			_finished = true
-			failed.emit("Found each other, but couldn't connect directly (your networks may block it).")
+			failed.emit("Found each other, but couldn't connect directly. If either of you uses a VPN (or a browser VPN), turn it off and try again.")
 
 
 ## The direct link is up: the introduction servers aren't needed any more.
