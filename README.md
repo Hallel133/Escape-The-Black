@@ -112,6 +112,12 @@ Main menu → **Co-op (2 players)**.
   hotspots) may block the direct link.
   To use your own introduction server instead: `python3 tools/signaling/server.py --port 9000` on a
   host with a `wss://` address, and open the game with `?signal=wss://your.host/peerjs`.
+  **Relay (for VPNs and strict networks):** when the two browsers can't connect directly, the game
+  can go through a TURN relay. It reads the relay from `turn.json` next to the game on the site
+  (the `netlify.app` branch): `{"metered": {"app": "yourname", "apiKey": "..."}}` for a free
+  Metered.ca account (fresh credentials are fetched when you connect), or `{"iceServers": [...]}`
+  written out. Without the file the game uses STUN only, as before. `?relay=1` forces relay-only
+  (for testing).
 
 ## Health and hunger
 
