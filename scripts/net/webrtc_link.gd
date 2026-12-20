@@ -21,7 +21,6 @@ signal failed(reason: String)
 signal status(text: String)
 
 const ID_PREFIX := "escape-the-black-"
-const ICE := {"iceServers": [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478"]}]}
 ## How long candidates are collected before the offer/answer is sent.
 const GATHER := 1.5
 ## A joining player waits this long for the host.
@@ -48,6 +47,9 @@ var _wait := 0.0
 var _link_wait := 0.0
 var _finished := false
 var _announced := false
+var _ice: IceConfig
+var _late: Array = []
+var _late_t := 0.0
 
 
 ## A parameter from the page's address (?name=value), web only.
@@ -82,8 +84,8 @@ func host(room_code: String) -> String:
 	if peer.create_server() != OK:
 		return "Couldn't start the connection."
 	_my_id = ID_PREFIX + code
-	_make_backends()
 	status.emit("Connecting to the introduction servers...")
+	_start()
 	return ""
 
 
@@ -97,19 +99,30 @@ func join(room_code: String) -> String:
 	_my_id = ID_PREFIX + "guest-" + str(randi() % 100000000)
 	_host_id = ID_PREFIX + code
 	_call_id = str(randi())
-	_conn = _new_connection(1)
-	_conn.create_offer()
-	_make_backends()
 	_wait = ANSWER_TIMEOUT
 	status.emit("Connecting to the introduction servers...")
+	_start()
 	return ""
+
+
+## Loads the relay servers (turn.json), then starts calling / listening.
+func _start() -> void:
+	_ice = IceConfig.new()
+	add_child(_ice)
+	await _ice.fetch()
+	if _finished:
+		return
+	if not is_host:
+		_conn = _new_connection(1)
+		_conn.create_offer()
+	_make_backends()
 
 
 func _new_connection(peer_id: int) -> WebRTCPeerConnection:
 	var c := WebRTCPeerConnection.new()
-	c.initialize(ICE)
+	c.initialize(_ice.config if _ice else {"iceServers": [IceConfig.STUN]})
 	c.session_description_created.connect(_on_description.bind(c))
-	c.ice_candidate_created.connect(func(media: String, index: int, cand: String): _cands.append([media, index, cand]))
+	c.ice_candidate_created.connect(_on_candidate)
 	peer.add_peer(c, peer_id)
 	return c
 
@@ -117,7 +130,30 @@ func _new_connection(peer_id: int) -> WebRTCPeerConnection:
 func _on_description(type: String, sdp: String, c: WebRTCPeerConnection) -> void:
 	c.set_local_description(type, sdp)
 	_local = {"type": type, "sdp": sdp}
-	_gather_t = GATHER  # send it once the candidates are in
+	# Send it once the candidates are in (relays take a little longer).
+	_gather_t = GATHER + (1.0 if _ice and _ice.relays > 0 else 0.0)
+
+
+## A network candidate: bundled with the offer/answer, or, if that has gone
+## already, sent on its own shortly after (in small batches).
+func _on_candidate(media: String, index: int, cand: String) -> void:
+	if _sent_local:
+		_late.append([media, index, cand])
+	else:
+		_cands.append([media, index, cand])
+
+
+func _flush_late() -> void:
+	if _late.is_empty():
+		return
+	var msg := {"type": "CANDIDATE", "call": _call_id, "cands": _late.duplicate()}
+	_late.clear()
+	if is_host:
+		if _reply_via:
+			_reply_via.send(_partner_id, msg)
+	else:
+		for b in _ready_backends():
+			b.send(_host_id, msg)
 
 
 func _ready_backends() -> Array:
@@ -208,6 +244,11 @@ func _process(delta: float) -> void:
 			else:
 				for b in _ready_backends():
 					b.send(_host_id, _offer_message())
+	if _sent_local and not _late.is_empty():
+		_late_t -= delta
+		if _late_t <= 0.0:
+			_late_t = 1.0
+			_flush_late()
 	if _connected():
 		return
 	if _conn and _conn.get_connection_state() == WebRTCPeerConnection.STATE_FAILED:
