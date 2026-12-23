@@ -23,13 +23,13 @@ const { chromium } = require('playwright');
   for (let i = 0; i < 280 && !(seen('host', 'partner pose') && seen('join', 'partner pose') && seen('join', 'caveman snapshot')); i++)
     await join.waitForTimeout(1000);
   await join.waitForTimeout(3000);
-  await host.screenshot({ path: out + '/web_host.png' });
-  await join.screenshot({ path: out + '/web_join.png' });
+  await host.screenshot({ path: out + '/web_host.png', timeout: 90000 }).catch(e => console.log('no picture: ' + e.message.split('\n')[0]));
+  await join.screenshot({ path: out + '/web_join.png', timeout: 90000 }).catch(e => console.log('no picture: ' + e.message.split('\n')[0]));
   // The host walks forward for a while; the joiner should see it move.
   await host.mouse.click(640, 360);
   await host.keyboard.down('KeyW'); await host.waitForTimeout(2500); await host.keyboard.up('KeyW');
   await join.waitForTimeout(4000);
-  await join.screenshot({ path: out + '/web_join_after_walk.png' });
+  await join.screenshot({ path: out + '/web_join_after_walk.png', timeout: 90000 }).catch(e => console.log('no picture: ' + e.message.split('\n')[0]));
   for (const r of ['host', 'join']) { console.log('== ' + r); console.log(logs[r].filter(l => !l.includes('GPU stall')).slice(-14).join('\n')); }
   await browser.close();
 })();
