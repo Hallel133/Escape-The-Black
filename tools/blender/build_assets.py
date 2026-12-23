@@ -101,11 +101,12 @@ def build_caveman(coll):
 
 def build_survivors(coll):
     import survivor as sv
-    objs = []
-    for name in sv.VARIANTS:
-        out = sv.build(coll, name)
-        common.export_glb(out, name, animations=True)
-        objs += out
+    objs = sv.build(coll, "camper")
+    common.export_glb(objs, "camper", animations=True)
+    # On its own too, so the character is easy to open and reshape.
+    src = os.path.join(common.ROOT, "assets", "source")
+    os.makedirs(src, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(src, "camper.blend"), compress=True, copy=True)
     return objs
 
 

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cd747p7te22jt"
-path="res://.godot/imported/survivor_b.glb-02c2e6588a03fe218d76b4cec9c7a897.scn"
+uid="uid://br2l16blmpebq"
+path="res://.godot/imported/camper.glb-d36af387f80a9395bc183d1756ea3cc9.scn"
 
 [deps]
 
-source_file="res://assets/models/survivor_b.glb"
-dest_files=["res://.godot/imported/survivor_b.glb-02c2e6588a03fe218d76b4cec9c7a897.scn"]
+source_file="res://assets/models/camper.glb"
+dest_files=["res://.godot/imported/camper.glb-d36af387f80a9395bc183d1756ea3cc9.scn"]
 
 [params]
 

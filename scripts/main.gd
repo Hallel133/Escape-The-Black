@@ -94,7 +94,7 @@ func _ready() -> void:
 
 ## Co-op: the partner's body, the caveman on the host only, the sync.
 func _setup_coop() -> void:
-	partner = RemotePlayer.new().setup("survivor_b" if Net.is_host else "survivor_a", Net.partner_id)
+	partner = RemotePlayer.new().setup(Net.partner_look, Net.partner_id)
 	partner.name = "Partner"
 	add_child(partner)
 	# Host and client wash up side by side.

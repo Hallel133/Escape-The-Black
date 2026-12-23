@@ -13,6 +13,8 @@ Version **1.2** adds **co-op for two players** (one hosts, the other joins with 
 that hurt by their height, a caveman with a physical body (a flare drops him as a ragdoll, he climbs
 down into the sewer after you), real metal, and survivor characters for the players.
 
+Version **1.3** adds the **dressing room**: design your own camper, and your co-op partner sees them.
+
 Since 1.1 the world is dressed with real, scanned assets: PBR textures and photogrammetry
 models from Poly Haven, photographed leaves and grass from ambientCG, and recorded sounds from
 OpenGameArt (all CC0, listed in `docs/CREDITS_ASSETS.md`). What isn't scanned (the trees' shapes,
@@ -82,6 +84,19 @@ the branch of a huge dead tree. The Sewer Key opens the steel box nailed to its 
 inside shows their last log and then the credits, and you play on. He never comes up there, but
 something watches you from the tree line. Some of the items you need may be lying there too.
 
+## Dressing room
+
+Your camper stands at the side of the main menu, with **Dressing room** under them. Change the face
+(12 shapes, eyes, eyebrows, nose, mouth, skin), hair, facial hair, hat, glasses, build, clothes, boots and
+backpack, with colours; drag to turn, or press **Random**. The look is saved in `user://look.json`.
+
+NIGHTMARE can swap every camper's face for a photo, and put a few of them in the jungle: put a front-facing
+picture (about 112x144) at `assets/textures/photo_face.png`. It is not in the repository; without it,
+everyone keeps their own face.
+
+The pieces are built by `tools/blender/camper_parts.py` (all of them are in `assets/source/camper.blend`,
+to look at or edit by hand) and listed in `scripts/player/look.gd`.
+
 ## Co-op (two players)
 
 Main menu → **Co-op (2 players)**.
@@ -93,7 +108,7 @@ Main menu → **Co-op (2 players)**.
     ZeroTier / Tailscale network and use the "same network" code.
 * **Join**: type the code (or an IP address, `1.2.3.4` or `1.2.3.4:7777`) and wait for the host to
   press Start. Both of you get the same island and difficulty.
-* You see each other as survivors (two different ones), with your torches lighting the dark, and
+* You see each other as the campers you made in the dressing room, with your torches lighting the dark, and
   hear each other's footsteps. Items, doors, crates, stations, escape progress and the covers of
   the sewer are shared; health and hunger are your own. He hunts whoever he can see.
 * **Caught or collapsed**: you go down instead of losing the day. Your partner has **30 seconds**
@@ -241,6 +256,9 @@ godot --path . res://tests/ending_shots.tscn -- /tmp/endings [boat radio ...]  #
 godot --path . res://tests/menu_shot.tscn -- /tmp/menu.png                     # the main menu
 godot --path . res://tests/gallery.tscn -- /tmp/gallery [caveman]              # models + caveman animations
 godot --path . res://tests/model_views.tscn -- /tmp/views ufo,helicopter       # any model from 5 sides
+godot --path . res://tests/menu_shot.tscn -- /tmp/dress.png dress:Face          # the dressing room (or lobby, nightmare)
+godot --path . res://tests/camper_shots.tscn -- /tmp/camper                    # every face, beard, hat, clothes...
+godot --path . res://tests/photo_guy_shot.tscn -- /tmp/guy.png                 # NIGHTMARE's photo campers
 godot --path . res://tests/survivor_shots.tscn -- /tmp/survivors               # both survivors, every animation
 godot --path . res://tests/body_shots.tscn -- /tmp/body                        # ragdoll, getting up, climbing in
 godot --path . res://tests/metal_shots.tscn -- /tmp/metal                      # metals by flashlight

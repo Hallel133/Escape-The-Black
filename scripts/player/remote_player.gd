@@ -11,7 +11,7 @@ extends CharacterBody3D
 const DELAY := 0.1
 
 var peer_id := 0
-var variant := "survivor_b"
+var look := Look.GUEST
 var body: SurvivorBody
 ## Eye point (the caveman's sight checks aim here).
 var camera: Node3D
@@ -27,8 +27,8 @@ var _last_pose := {}
 var _revive: Interactable
 
 
-func setup(v: String, peer: int) -> RemotePlayer:
-	variant = v
+func setup(l: Dictionary, peer: int) -> RemotePlayer:
+	look = l
 	peer_id = peer
 	return self
 
@@ -44,7 +44,7 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position.y = 0.875
 	add_child(cs)
-	body = SurvivorBody.new().setup(variant)
+	body = SurvivorBody.new().setup(look, GameState.nightmare())
 	add_child(body)
 	camera = Node3D.new()
 	camera.name = "Eyes"

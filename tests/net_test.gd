@@ -72,6 +72,13 @@ class Driver extends Node:
 		_events.erase(name)
 		return a
 
+	## Each side wears something of its own (not saved to this device).
+	func test_look(who: String) -> Dictionary:
+		var l := {}
+		for key: String in Look.HOST:
+			l[key] = (5 if who == "client" else 1) % Look.count(key)
+		return l
+
 	func main() -> Node:
 		return get_tree().get_first_node_in_group("main")
 
@@ -95,6 +102,9 @@ class Driver extends Node:
 
 	func _host() -> void:
 		print("Host")
+		Look._mine = test_look("host")
+		var junk := Look.clean({"face": 99, "hat": -1, "top": "x", "nose": NAN, "beard": 3.0, "evil": 1})
+		check(junk.size() == Look.HOST.size() and junk["face"] == Look.HOST["face"] and junk["beard"] == 3, "a broken look from the network is repaired")
 		var err := Net.host()
 		check(err == "" and Net.active and Net.is_host and Net.lan_code != "", "a room opens on this computer (%s)" % Net.lan_code)
 		print("PORT %d" % Net.port)
@@ -113,7 +123,8 @@ class Driver extends Node:
 		Net.send("moved", [spot])
 		var their_spot: Array = await step("moved")
 		check(await until(func(): return m.partner.global_position.distance_to(their_spot[0]) < 0.6, 2.0), "the partner's moves show up here (%.2f m off)" % m.partner.global_position.distance_to(their_spot[0]))
-		check(m.partner.body != null and m.partner.body.model != null, "as a survivor (%s)" % m.partner.variant)
+		check(m.partner.body != null and m.partner.body.model != null, "as a survivor")
+		check(m.partner.look == Look.clean(test_look("client")), "wearing the look they picked")
 
 		print("Items")
 		var take: Pickup = null
@@ -179,6 +190,7 @@ class Driver extends Node:
 
 	func _client() -> void:
 		print("Client")
+		Look._mine = test_look("client")
 		await seconds(0.5)
 		var err := Net.join("127.0.0.1:%d" % port)
 		check(err == "", "joining by address starts")

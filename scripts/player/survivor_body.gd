@@ -1,7 +1,7 @@
 class_name SurvivorBody
 extends Node3D
-## A survivor as the other player sees them (co-op): the model
-## (tools/blender/survivor.py), its animation picked from how they move,
+## A survivor as the other player sees them (co-op): the camper model
+## (tools/blender/survivor.py) dressed in their look (Look, CamperModel), its animation picked from how they move,
 ## the torso and head bending to where they look, a real beam from the
 ## torch in their right hand, and a ragdoll fall when they go down.
 ##
@@ -16,9 +16,15 @@ const MASSES := {"hips": 12.0, "spine": 8.0, "chest": 10.0, "neck": 2.0, "head":
 const SHAPES := {"head": [0.1, 0.22], "neck": [0.05, 0.09], "hips": [0.13, 0.16], "spine": [0.12, 0.19], "chest": [0.14, 0.18]}
 ## Where the torch's lens is in the rest pose (skeleton space, metres);
 ## at rest the torch hangs along the hand, pointing down.
-const TORCH_REST := Vector3(-0.312, 0.64, 0.036)
+const TORCH_REST := Vector3(-0.292, 0.745, 0.034)
 
-var variant := "survivor_a"
+const MODEL := "camper"
+
+var look := Look.HOST
+## NIGHTMARE: the head is the photo head.
+var nightmare := false
+## The standing animation ("relax" in the menu: the torch hangs).
+var stand_anim := "idle"
 var model: Node3D
 var anim: AnimationPlayer
 var skeleton: Skeleton3D
@@ -62,19 +68,29 @@ class AimModifier extends SkeletonModifier3D:
 			sk.set_bone_global_pose(i, pose)
 
 
-func setup(v: String) -> SurvivorBody:
-	variant = v
+func setup(l: Dictionary, photo_face := false) -> SurvivorBody:
+	look = l
+	nightmare = photo_face
 	return self
 
 
+## Changes the look on the spot (the dressing room).
+func dress(l: Dictionary, photo_face := nightmare) -> void:
+	look = l
+	nightmare = photo_face
+	if model:
+		CamperModel.dress(model, look, nightmare)
+
+
 func _ready() -> void:
-	model = Assets.instance(variant)
+	model = Assets.instance(MODEL)
 	if model == null:
-		push_warning("SurvivorBody: no model for '%s' (asset excluded from this export?)" % variant)
-		print("coop: survivor body FAILED to load model '%s'" % variant)
+		push_warning("SurvivorBody: no model for '%s' (asset excluded from this export?)" % MODEL)
+		print("coop: survivor body FAILED to load model '%s'" % MODEL)
 		return
-	print("coop: survivor body loaded '%s'" % variant)
+	print("coop: survivor body loaded '%s'" % MODEL)
 	add_child(model)
+	CamperModel.dress(model, look, nightmare)
 	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	var skels := model.find_children("*", "Skeleton3D", true, false)
 	if skels.is_empty():
@@ -113,7 +129,7 @@ func _ready() -> void:
 		_held_att = BoneAttachment3D.new()
 		_held_att.bone_name = "hand.L"
 		skeleton.add_child(_held_att)
-	_play("idle")
+	_play(stand_anim)
 
 
 ## Updates what's shown in their free hand (the item they're holding, or
@@ -168,7 +184,7 @@ func _process(delta: float) -> void:
 	elif speed > 0.3:
 		_play("walk", speed / 3.0)
 	else:
-		_play("idle")
+		_play(stand_anim)
 
 
 func jumped() -> void:

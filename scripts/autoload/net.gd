@@ -21,6 +21,7 @@ extends Node
 signal status_changed(text: String)
 signal partner_joined
 signal partner_left
+signal partner_look_changed
 signal join_failed(reason: String)
 signal game_starting
 signal everyone_ready
@@ -41,6 +42,8 @@ var lan_code := ""
 var internet_code := ""
 var upnp_status := ""
 var partner_id := 0
+## What your partner wears (they send it when you connect; see Look).
+var partner_look := Look.GUEST
 var partner_ready := false
 var local_ready := false
 var in_game := false
@@ -277,8 +280,18 @@ func _on_peer_connected(id: int) -> void:
 		return
 	print("coop: partner connected (peer %d)" % id)
 	partner_id = id
+	partner_look = Look.GUEST if is_host else Look.HOST
+	_rpc_look.rpc_id(id, Look.mine())
 	partner_joined.emit()
 	status_changed.emit("Your partner is here. Press Start." if is_host else "Connected! Waiting for the host to press Start...")
+
+
+## The partner's look. It comes from another machine: only known choices
+## get through (Look.clean).
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_look(d: Dictionary) -> void:
+	partner_look = Look.clean(d, partner_look)
+	partner_look_changed.emit()
 
 
 func _on_peer_disconnected(id: int) -> void:

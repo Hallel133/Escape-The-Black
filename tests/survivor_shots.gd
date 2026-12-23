@@ -1,11 +1,11 @@
 extends Node3D
-## The two survivors on a lit stage: checks every animation is there, then
+## Two campers (the default looks) on a lit stage: checks every animation is there, then
 ## takes pictures of each pose from the front and three-quarters (needs a
 ## display for the pictures; headless it only runs the checks).
 ##   godot --path . res://tests/survivor_shots.tscn -- <out_dir>
 
 const ANIMS := ["idle", "walk", "run", "crouch_idle", "crouch_walk", "jump", "fall", "land", "interact",
-	"climb", "downed", "revive", "get_up"]
+	"climb", "downed", "revive", "get_up", "relax"]
 
 var out_dir := "user://survivors"
 var failures := 0
@@ -64,7 +64,7 @@ func _ready() -> void:
 	cam.make_current()
 
 	var bodies: Array[SurvivorBody] = []
-	for v in ["survivor_a", "survivor_b"]:
+	for v in [Look.HOST, Look.GUEST]:
 		var b := SurvivorBody.new().setup(v)
 		add_child(b)
 		bodies.append(b)
@@ -72,13 +72,13 @@ func _ready() -> void:
 	bodies[1].position = Vector3(0.55, 0, 0)
 	await get_tree().process_frame
 	for b in bodies:
-		check(b.model != null and b.skeleton != null and b.skeleton.get_bone_count() == 17, "%s loads with its 17-bone rig" % b.variant)
+		check(b.model != null and b.skeleton != null and b.skeleton.get_bone_count() == 17, "%s loads with its 17-bone rig" % ("host" if b.look == Look.HOST else "guest"))
 		var missing := []
 		for a in ANIMS:
 			if not b.anim.has_animation(a):
 				missing.append(a)
-		check(missing.is_empty(), "%s has every animation %s" % [b.variant, "" if missing.is_empty() else str(missing)])
-		check(b.torch != null and b.ragdoll != null and b.ragdoll.bones.size() == 17, "%s has a torch beam and a ragdoll" % b.variant)
+		check(missing.is_empty(), "%s has every animation %s" % [("host" if b.look == Look.HOST else "guest"), "" if missing.is_empty() else str(missing)])
+		check(b.torch != null and b.ragdoll != null and b.ragdoll.bones.size() == 17, "%s has a torch beam and a ragdoll" % ("host" if b.look == Look.HOST else "guest"))
 		var mats_ok := true
 		for mi in b.model.find_children("*", "MeshInstance3D", true, false):
 			for i in (mi as MeshInstance3D).mesh.get_surface_count():
@@ -86,7 +86,7 @@ func _ready() -> void:
 				if m and m.resource_name.begins_with("lib_") and (mi as MeshInstance3D).get_surface_override_material(i) == null:
 					mats_ok = false
 					print("    unmapped: ", m.resource_name)
-		check(mats_ok, "%s: every lib_ material is mapped to a game material" % b.variant)
+		check(mats_ok, "%s: every lib_ material is mapped to a game material" % ("host" if b.look == Look.HOST else "guest"))
 	var headless := DisplayServer.get_name() == "headless"
 	# The walk moves them: animations play in place, so the pose shows.
 	for a in ANIMS:

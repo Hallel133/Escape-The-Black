@@ -1,5 +1,6 @@
 extends Control
-## Main menu: play, difficulty, how to play, quit.
+## Main menu: play, difficulty, how to play, quit, and your camper with the
+## dressing room at the side.
 
 const HOW_TO_PLAY := """Your broken boat washes up on an island where time stopped long ago.
 A caveman lives here. He eats anything that moves, breathes or lives - and he hears everything.
@@ -23,6 +24,7 @@ The crowbar opens more than doors. Something runs under the island... and somewh
 CO-OP: one player hosts (Co-op on the menu); the join code is in the lobby and the pause menu.
 Two PCs, or two browsers (the web version) - not one of each.
 If he catches one of you, the other has 30 seconds to help them up.
+Dressing room (on the menu): make your own camper - your partner sees it.
 
 PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
 Phone: left side moves, right side looks, buttons on the right."""
@@ -41,6 +43,11 @@ var _code_edit: LineEdit
 var _start_btn: Button
 var _host_btn: Button
 var _join_btn: Button
+## Your camper: on the menu, and with your partner in the lobby.
+var _camper: CamperView
+var _dressing: DressingRoom
+var _lobby_me: CamperView
+var _lobby_partner: CamperView
 
 
 func _ready() -> void:
@@ -84,7 +91,7 @@ func _ready() -> void:
 		_title = label
 
 	var sub := Label.new()
-	sub.text = "v1.2 - an island horror"
+	sub.text = "v1.3 - an island horror"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 18)
 	sub.modulate = Color(0.7, 0.7, 0.7)
@@ -101,6 +108,7 @@ func _ready() -> void:
 	_add_button(box, "How to Play", func(): _help_panel.visible = true)
 	if not (OS.has_feature("web") or OS.has_feature("mobile")):
 		_add_button(box, "Quit", func(): get_tree().quit())
+	_build_camper()
 	_update_difficulty()
 
 	# How to Play opens over the whole menu, with a Back button, so the
@@ -135,9 +143,35 @@ func _ready() -> void:
 	center.add_child(_help)
 	_add_button(col, "Back", func(): _help_panel.visible = false)
 	_build_lobby()
+	_dressing = DressingRoom.new()
+	add_child(_dressing)
+	_dressing.closed.connect(func():
+		_camper.dress(Look.mine(), GameState.nightmare())
+		_lobby_me.dress(Look.mine(), GameState.nightmare()))
 	if Net.active:
 		Net.leave()
 	Net.run_page_hook()
+
+
+## Your camper at the right, the dressing room under them.
+func _build_camper() -> void:
+	if not Net.supported():
+		return
+	var side := VBoxContainer.new()
+	side.anchor_left = 1.0
+	side.anchor_right = 1.0
+	side.anchor_bottom = 1.0
+	side.offset_left = -390
+	side.offset_right = -50
+	side.offset_top = 215
+	side.offset_bottom = -28
+	side.add_theme_constant_override("separation", 6)
+	add_child(side)
+	_camper = CamperView.new(Look.mine(), GameState.nightmare())
+	_camper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(_camper)
+	var b := _add_button(side, "Dressing room", func(): _dressing.open())
+	b.custom_minimum_size = Vector2(240, 52)
 
 
 ## Co-op: one player hosts (their computer is the server; the code to join
@@ -155,6 +189,22 @@ func _build_lobby() -> void:
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 14)
 	_lobby.add_child(col)
+	# Both of you, either side of the room code.
+	for mine: bool in [true, false]:
+		var v := CamperView.new(Look.mine() if mine else Look.GUEST, GameState.nightmare())
+		v.anchor_left = 0.0 if mine else 1.0
+		v.anchor_right = v.anchor_left
+		v.anchor_bottom = 1.0
+		v.offset_left = 20 if mine else -280
+		v.offset_right = 280 if mine else -20
+		v.offset_top = 230
+		v.offset_bottom = -20
+		_lobby.add_child(v)
+		if mine:
+			_lobby_me = v
+		else:
+			v.visible = false
+			_lobby_partner = v
 	var title := Label.new()
 	title.text = "CO-OP  -  two survivors, one island"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -207,6 +257,7 @@ func _build_lobby() -> void:
 	Net.status_changed.connect(_on_net_status)
 	Net.partner_joined.connect(_on_partner)
 	Net.partner_left.connect(_on_partner)
+	Net.partner_look_changed.connect(_show_partner)
 	Net.join_failed.connect(func(why: String):
 		_lobby_status.text = why
 		_lobby_codes.text = ""
@@ -254,7 +305,14 @@ func _on_net_status(text: String) -> void:
 	_lobby_status.text = text
 
 
+func _show_partner() -> void:
+	_lobby_partner.visible = Net.partner_id != 0
+	if _lobby_partner.visible:
+		_lobby_partner.dress(Net.partner_look, GameState.nightmare())
+
+
 func _on_partner() -> void:
+	_show_partner()
 	if Net.is_host:
 		_start_btn.disabled = Net.partner_id == 0
 		_lobby_status.text = "Your partner is here. Press Start." if Net.partner_id != 0 else "Your partner left. Waiting..."
@@ -262,6 +320,7 @@ func _on_partner() -> void:
 
 func _on_lobby_back() -> void:
 	Net.leave()
+	_lobby_partner.visible = false
 	_lobby.visible = false
 	_host_btn.disabled = false
 	_join_btn.disabled = false
@@ -284,6 +343,10 @@ func _add_button(parent: Control, text: String, cb: Callable) -> Button:
 func _update_difficulty() -> void:
 	_difficulty_btn.text = "Difficulty: %s" % GameState.DIFFICULTY_NAMES[GameState.difficulty]
 	var red := GameState.nightmare()
+	if _camper:
+		_camper.dress(Look.mine(), red)
+	if _lobby_me:
+		_lobby_me.dress(Look.mine(), red)
 	_difficulty_btn.add_theme_color_override("font_color", Color(0.95, 0.12, 0.1) if red else Color(0.9, 0.9, 0.9))
 	_difficulty_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.25, 0.2) if red else Color(1, 1, 1))
 	_difficulty_btn.tooltip_text = "Pitch black. Your flashlight is the only light, and it eats batteries.\nHe is faster, and a flare barely slows him." if red else ""
