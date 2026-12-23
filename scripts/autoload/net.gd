@@ -434,11 +434,22 @@ func run_page_hook() -> void:
 
 # --- lobby -----------------------------------------------------------------------
 
+## The host wants the last run's island again (the lobby's switch).
+var same_island := false
+
+
 ## Host: start the game for both (same world, same difficulty).
 func start_game() -> void:
 	if not is_host or partner_id == 0:
 		return
 	GameState.new_game()
+	if same_island:
+		# Back to the island of the run that was cut off (its sewer map and
+		# chalk are still in the save, see SewerMarks); once.
+		var d := SewerMarks.saved()
+		if not d.is_empty() and int(d["difficulty"]) == GameState.difficulty:
+			GameState.run_seed = int(d["seed"])
+		same_island = false
 	_rpc_start.rpc(GameState.run_seed, GameState.difficulty)
 	_begin(GameState.run_seed, GameState.difficulty)
 

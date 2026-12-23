@@ -33,6 +33,10 @@ class Driver extends Node:
 	func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
 		GameState.skip_intro = true
+		# Two games on one machine: each has its own save.
+		SewerMarks.path = "user://sewer_test_%s.json" % role
+		if FileAccess.file_exists(SewerMarks.path):
+			DirAccess.remove_absolute(SewerMarks.path)
 		Net.event_received.connect(func(n: String, a: Array): _events[n] = a)
 		print("Codes")
 		var c := Net.encode("192.168.1.23", 7781)
@@ -98,6 +102,55 @@ class Driver extends Node:
 		ids.sort()
 		return "%d items %d synced %s" % [items.size(), ids.size(), str(items.hash() + ids.hash())]
 
+	# --- the sewer ---
+
+	## A straight piece of tunnel, the k-th one.
+	func tunnel(m: Node, k: int) -> Vector3:
+		var ug: Underground = m.island.underground
+		for z in Underground.D:
+			for x in range(1, Underground.COLS * 2, 2):
+				if ug.is_open(x, z) and not ug.is_open(x, z - 1):
+					if k == 0:
+						return ug.tile_center(x, z)
+					k -= 1
+		return Vector3.ZERO
+
+	func mouse(down: bool) -> void:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+
+	## Stands in tunnel `k`, takes the chalk out and draws a curl on the
+	## wall with the mouse. Stays on the wall (button down) if `hold`.
+	func scrawl(m: Node, k: int, hold := false) -> String:
+		var p: Player = m.player
+		p.teleport_to(tunnel(m, k) + Vector3(0, 0.15, 0.2))
+		p.set_look(0.0, 0.0)
+		await seconds(0.3)
+		p.chalk.take_out()
+		mouse(true)
+		for i in 60:
+			p.set_look(sin(i * 0.15) * 0.3, cos(i * 0.11) * 0.2 - 0.2)
+			await get_tree().process_frame
+		var id: String = m.island.underground.marks.strokes.keys()[-1]
+		if not hold:
+			mouse(false)
+			await seconds(0.1)
+			p.chalk.put_away()
+		return id
+
+	## Everything drawn and walked, to compare the two machines.
+	func sewer_signature(m: Node) -> String:
+		var marks: SewerMarks = m.island.underground.marks
+		var ids := marks.strokes.keys()
+		ids.sort()
+		var all := []
+		for id: String in ids:
+			all.append([id, marks.packed(id)])
+		return "%d lines %d tiles %s" % [ids.size(), marks.seen_count(), str(hash(all) + hash(marks.seen))]
+
 	# --- host -----------------------------------------------------------------
 
 	func _host() -> void:
@@ -152,6 +205,24 @@ class Driver extends Node:
 		Net.send("progress")
 		await step("progress_seen")
 
+		print("Sewer: map and chalk")
+		var marks: SewerMarks = m.island.underground.marks
+		var sid := await scrawl(m, 0, true)
+		Net.send("drawing", [sid])
+		await step("drawing_seen")
+		check(marks.strokes[sid].live, "(still drawing it)")
+		mouse(false)
+		await seconds(0.2)
+		m.player.chalk.put_away()
+		Net.send("drawn", [sid, marks.packed(sid)])
+		await step("client_drew")
+		await seconds(0.5)
+		var sewer := sewer_signature(m)
+		Net.send("sewer_sig", [sewer])
+		var their_sewer: Array = await step("sewer_sig")
+		check(marks.strokes.size() == 2 and marks.seen_count() == 2 and their_sewer == [sewer], "both maps show the same lines and the same tunnels (%s)" % sewer)
+		m.player.teleport_to(spot)
+
 		print("Caveman")
 		var at: Vector3 = m.island.ground_v(Island.CIRCLE + Vector2(12, 3))
 		m.caveman.enabled = false
@@ -184,6 +255,29 @@ class Driver extends Node:
 		Net.send("leave_now")
 		check(await until(func(): return m.partner == null, 10.0), "when the partner leaves you carry on alone")
 		check(m.caveman.players.size() == 1 and m.caveman.player == m.player, "and he hunts only you")
+		check(sewer_signature(m) == sewer, "every line and the whole map are still there")
+
+		print("Back on the same island")
+		Net.leave()
+		check(Net.host() == "", "a new room (port %d)" % Net.port)
+		port = Net.port
+		check(await until(func(): return Net.partner_id != 0, 60.0), "the partner is back")
+		if Net.partner_id == 0:
+			return
+		Net.same_island = true
+		var old := m.get_instance_id()
+		Net.start_game()
+		check(await until(func(): return main() != null and main().get_instance_id() != old and in_game(), 300.0), "the game starts again")
+		m = main()
+		Net.send("back")
+		await step("back_too")
+		await seconds(0.5)
+		check(sewer_signature(m) == sewer and GameState.day == 1, "the map and the chalk came back from the save (%s)" % sewer_signature(m))
+		Net.send("sewer_sig", [sewer_signature(m)])
+		check(await step("sewer_sig") == [sewer], "for the partner too")
+		m._show_end(false, "")
+		check(SewerMarks.saved().is_empty(), "when the game is over there is nothing to go back to")
+		await step("bye")
 		Net.leave()
 
 	# --- client -----------------------------------------------------------------
@@ -227,6 +321,20 @@ class Driver extends Node:
 		check(await until(func(): return GameState.progress.get("boat_planks", false) == true, 2.0), "escape progress the host makes counts here")
 		Net.send("progress_seen")
 
+		var marks: SewerMarks = m.island.underground.marks
+		var drawing: Array = await step("drawing")
+		check(await until(func(): return marks.strokes.has(drawing[0]) and marks.strokes[drawing[0]].p.size() > 10, 2.0) and marks.strokes[drawing[0]].live, "you see the chalk line grow while they draw it")
+		Net.send("drawing_seen")
+		var drawn: Array = await step("drawn")
+		check(await until(func(): return marks.packed(drawn[0]) == drawn[1], 2.0), "the finished line is exactly theirs")
+		check(await until(func(): return marks.seen_count() == 1, 2.0), "the tunnel they are in is on your map")
+		await scrawl(m, 5)
+		Net.send("client_drew")
+		await step("sewer_sig")
+		var sewer := sewer_signature(m)
+		Net.send("sewer_sig", [sewer])
+		m.player.teleport_to(spot)
+
 		var cv: Array = await step("caveman")
 		check(await until(func(): return m.caveman.global_position.distance_to(cv[0]) < 1.0, 3.0), "the caveman is where the host has him (%.2f m off)" % m.caveman.global_position.distance_to(cv[0]))
 		Net.send("caveman_seen")
@@ -250,3 +358,28 @@ class Driver extends Node:
 		await step("leave_now")
 		Net.leave()
 		await seconds(0.5)
+
+		# This side has lost its save: the host's fills it in.
+		check(not SewerMarks.saved().is_empty(), "this side saved the sewer too")
+		DirAccess.remove_absolute(SewerMarks.path)
+		# (The host's new room may be on the next port: the old one closes late.)
+		for i in 8:
+			await seconds(1.0)
+			Net.join("127.0.0.1:%d" % (port + i % 2))
+			if await until(func(): return Net.partner_id != 0, 3.0):
+				break
+		check(Net.partner_id != 0, "connected again")
+		var old := m.get_instance_id()
+		if Net.partner_id == 0:
+			return
+		check(await until(func(): return main() != null and main().get_instance_id() != old and in_game(), 300.0), "the same island again")
+		m = main()
+		Net.send("back_too")
+		await step("back")
+		await step("sewer_sig")
+		check(sewer_signature(m) == sewer, "with every line and the whole map (%s)" % sewer_signature(m))
+		Net.send("sewer_sig", [sewer_signature(m)])
+		await seconds(0.5)
+		Net.send("bye")
+		await seconds(0.5)
+		Net.leave()

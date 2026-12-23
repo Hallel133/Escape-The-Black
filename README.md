@@ -14,6 +14,8 @@ that hurt by their height, a caveman with a physical body (a flare drops him as 
 down into the sewer after you), real metal, and survivor characters for the players.
 
 Version **1.3** adds the **dressing room**: design your own camper, and your co-op partner sees them.
+Version **1.4** adds a **sewer map** that fills in as you walk and **chalk** to draw on the walls and
+floor with (Easy and Normal), and if he catches you on the last day he takes his mask off.
 
 Since 1.1 the world is dressed with real, scanned assets: PBR textures and photogrammetry
 models from Poly Haven, photographed leaves and grass from ambientCG, and recorded sounds from
@@ -83,6 +85,16 @@ dead. The last survivors' camp is there (a torn tent, a cold fire, graves) and a
 the branch of a huge dead tree. The Sewer Key opens the steel box nailed to its trunk; the laptop
 inside shows their last log and then the credits, and you play on. He never comes up there, but
 something watches you from the tree line. Some of the items you need may be lying there too.
+
+**Map and chalk (Easy and Normal).** Down here a map comes up. It starts empty and shows only the
+tunnels you have really walked through, where you are and which way you face. A stick of chalk waits
+in its own box on the screen; it never lies on the ground and never leaves the sewer. Drawing is
+freehand, on walls and on any dry floor, and every line is on the map too, exactly as you drew it (a
+line on a wall is folded out from it). Lines and map stay when you climb out, when you lose a day and,
+in co-op, for both of you: your partner sees a line grow while you draw it. In co-op they are also
+saved on both devices, so after a dropped connection the host can tick "Same island as last time" in
+the lobby and both get them back (the game itself starts again at day 1). A single-player run can't be
+continued after leaving it, so there they last as long as the run. Hard and Nightmare have neither.
 
 ## Dressing room
 
@@ -194,6 +206,9 @@ are cutscenes.
 | Drop item (noisy!) | G / Q | DROP |
 | Swap hand and satchel | Tab / X | SWAP (once you have the satchel) |
 | Flashlight | F | LIGHT |
+| Sewer: chalk out / away (Easy, Normal) | 1 / R | CHALK |
+| Sewer: draw with the chalk | hold the left mouse button and move the mouse | drag on the wall (LOOK / DRAW switches to looking around) |
+| Sewer: the whole map | M | MAP |
 | Crouch (quiet, harder to see) | Ctrl / C | CROUCH |
 | Run (loud, uses stamina) | Shift | RUN (hold) |
 | Pause | Esc / P | II |
@@ -237,6 +252,11 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
 # laptop and credits), rendered sounds and audio buses, NIGHTMARE (darkness, batteries).
 godot --headless --path . --import
 godot --headless --path . res://tests/smoke_test.tscn
+# The sewer map and the chalk (with a display, "-- shots <dir>" takes pictures); HARD has none of it;
+# being caught on the last day
+godot --headless --path . res://tests/chalk_test.tscn
+godot --headless --path . res://tests/chalk_test.tscn -- hard
+godot --headless --path . res://tests/last_day_test.tscn
 # Co-op end to end: a host and a client game on this machine play through the shared parts
 # (codes, same world, moves, items, doors, progress, the caveman, down/revive, a lost day, leaving)
 GODOT=godot tools/run_net_test.sh
@@ -286,6 +306,8 @@ scripts/world/
   campfire.gd                 animated campfire (flame shader, sparks, smoke, light, crackle)
   lowpoly.gd                  helpers for code-built geometry (walls, colliders)
   underground.gd              the sewer maze (random every run, own navmesh), shafts up and down
+  sewer_marks.gd              the walked tiles and chalk lines: on the wall, over the network, in the save
+                              (player/chalk.gd draws them, ui/sewer_map.gd shows them)
   far_island.gd               the other island: terrain, dead camp, skeleton tree, the watcher
   rat.gd                      sewer rats
 scripts/player/               first-person controller (jump, falls, riding vehicles), ladder climbing,

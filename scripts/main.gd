@@ -61,6 +61,10 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.setup(player, caveman)
+	if island.underground.marks:
+		island.underground.marks.player = player
+		player.chalk.marks = island.underground.marks
+		hud.setup_sewer(island.underground)
 	hud.restart_requested.connect(_restart)
 	hud.menu_requested.connect(_to_menu)
 	if GameState.touch_mode:
@@ -113,6 +117,8 @@ func _setup_coop() -> void:
 
 ## Starts the game (the intro, or straight to day 1).
 func start() -> void:
+	if partner and island.underground.marks:
+		island.underground.marks.send_all()
 	if GameState.skip_intro:
 		_intro()
 	else:
@@ -421,7 +427,7 @@ func fate_doom() -> void:
 		await play_ending("doom")
 	else:
 		await hud.fade(1.0, 0.4)
-	hud.show_end(false, "fate_doom")
+	_show_end(false, "fate_doom")
 
 
 ## Caught: he lunges into your face. The view is yanked round onto him and
@@ -529,6 +535,7 @@ func _lose_day(fainted: bool, shared := false) -> void:
 		await _jumpscare()
 
 	var where := player.hidden_in.exit_point if player.hidden_in else player.global_position
+	player.chalk.put_away()
 	if player.held != "":
 		island.spawn_pickup(player.held, where + Vector3(0, 0.05, 0))
 		player.set_held("")
@@ -582,7 +589,14 @@ func _game_over(caught: bool) -> void:
 		if caught:
 			await play_ending("unmask")
 		await play_ending("gameover")
-	hud.show_end(false, "")
+	_show_end(false, "")
+
+
+## The end screen. The run is over: nothing to come back to.
+func _show_end(won: bool, ending: String) -> void:
+	if island.underground.marks:
+		island.underground.marks.forget()
+	hud.show_end(won, ending)
 
 
 ## Runs an ending cutscene (scripts/intro/endings.gd) and waits for it.
@@ -610,7 +624,7 @@ func _on_escaped(ending: String, from_partner := false) -> void:
 		await play_ending(ending)
 	else:
 		await hud.fade(1.0, 1.5)
-	hud.show_end(true, ending)
+	_show_end(true, ending)
 
 
 func _restart() -> void:
@@ -716,6 +730,8 @@ func _request_lose_day() -> void:
 
 ## The partner left: you carry on alone.
 func partner_left() -> void:
+	if island.underground.marks:
+		island.underground.marks.partner_gone()
 	if player.downed:
 		# Nobody left to help you up.
 		_stand_up()
@@ -754,6 +770,9 @@ func net_event(event: String, args: Array) -> void:
 		"flinch":
 			if Net.is_host:
 				caveman.flinch()
+		"chalk", "chalk_end", "chalk_all", "chalk_seen":
+			if island and island.underground and island.underground.marks:
+				island.underground.marks.net_event(event, args)
 		"trap":
 			if island:
 				Net.applying_remote = true

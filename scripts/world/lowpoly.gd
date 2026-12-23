@@ -278,6 +278,10 @@ static func _fallback_item(id: String) -> Node3D:
 				mesh(root, cylinder(0.035, 0.035, 0.03, 10), Color(0.85, 0.6, 0.1), Vector3(-0.035 + i * 0.07, 0.034, -0.05), Vector3(PI / 2, 0, 0), glow)
 				mesh(root, cylinder(0.01, 0.01, 0.012, 6), Color(0.7, 0.7, 0.7), Vector3(-0.035 + i * 0.07, 0.034, -0.068), Vector3(PI / 2, 0, 0))
 			mesh(root, box_mesh(Vector3(0.15, 0.072, 0.025)), Color(0.55, 0.5, 0.35), Vector3(0, 0.034, 0.02))
+		"chalk":
+			# A thick stick, worn to a slant at the end you draw with.
+			mesh(root, cylinder(0.022, 0.024, 0.15, 10), Color(0.93, 0.92, 0.86), Vector3(0, 0.024, 0.01), Vector3(PI / 2, 0, 0), glow)
+			mesh(root, cylinder(0.01, 0.022, 0.03, 10), Color(0.97, 0.96, 0.92), Vector3(0, 0.024, -0.08), Vector3(-PI / 2, 0, 0), glow)
 		"battery":
 			mesh(root, box_mesh(Vector3(0.36, 0.24, 0.2)), Color(0.12, 0.12, 0.13), Vector3(0, 0.12, 0), Vector3.ZERO, glow)
 			mesh(root, cylinder(0.03, 0.03, 0.05, 5), Color(0.8, 0.1, 0.1), Vector3(0.11, 0.26, 0), Vector3.ZERO, 1.0)

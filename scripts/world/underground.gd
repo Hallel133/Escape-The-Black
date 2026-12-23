@@ -49,6 +49,9 @@ var notes: Array[Node3D] = []
 var last_shaft := ""
 var last_shaft_time := -100.0
 
+## EASY and NORMAL: the walked tiles and the chalk on the walls (else null).
+var marks: SewerMarks
+
 var _rng := RandomNumberGenerator.new()
 var _brick: Material
 var _concrete: Material
@@ -110,6 +113,9 @@ func build(owner_island: Island, seed_value: int) -> void:
 		(mi as MeshInstance3D).layers = LAYER
 	for d in find_children("*", "Decal", true, false):
 		(d as Decal).layers = LAYER
+	if GameState.sewer_aids():
+		marks = SewerMarks.new().setup(self)
+		add_child(marks)
 
 
 func _process(_delta: float) -> void:

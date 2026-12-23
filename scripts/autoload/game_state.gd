@@ -53,6 +53,7 @@ const ITEMS := {
 	"bamboo": "Bamboo Poles",
 	"cells": "Batteries",
 	"sewer_key": "Sewer Key",
+	"chalk": "Chalk",
 }
 
 ## The five ways off the island. Each step needs one item at the route's
@@ -264,6 +265,12 @@ func by_difficulty(easy: float, normal: float, hard: float, nightmare := NAN) ->
 	return normal
 
 
+## EASY and NORMAL: the sewer can be mapped and marked with chalk (SewerMap,
+## Chalk). HARD and NIGHTMARE leave you to find your own way.
+func sewer_aids() -> bool:
+	return difficulty <= Difficulty.NORMAL
+
+
 ## NIGHTMARE: pitch black (the flashlight is the only light and it eats
 ## batteries), merciless, and he is faster and shrugs off flares quicker.
 func nightmare() -> bool:
@@ -345,6 +352,9 @@ func _setup_input() -> void:
 	_add_keys("crouch", [KEY_CTRL, KEY_C])
 	_add_keys("sprint", [KEY_SHIFT])
 	_add_keys("pause", [KEY_ESCAPE, KEY_P])
+	_add_keys("chalk", [KEY_1, KEY_R])
+	_add_keys("chalk_draw", [])  # touch only: a finger draws or looks around
+	_add_keys("map", [KEY_M])
 	_add_keys("debug_toggle", [KEY_F1, KEY_QUOTELEFT])
 	# Click to interact on desktop. On touch screens taps are emulated as
 	# clicks, so there the on-screen USE button is used instead.

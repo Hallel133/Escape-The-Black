@@ -4,7 +4,7 @@
 #   GODOT=/path/to/godot tools/run_net_test.sh
 GODOT=${GODOT:-godot}
 cd "$(dirname "$0")/.." || exit 1
-LOG=$(mktemp -d)
+LOG=$(mktemp -d); echo "logs: $LOG"
 "$GODOT" --headless --path . res://tests/net_test.tscn -- host > "$LOG/host.log" 2>&1 &
 HOST=$!
 for _ in $(seq 1 300); do grep -q "^PORT" "$LOG/host.log" && break; sleep 1; done

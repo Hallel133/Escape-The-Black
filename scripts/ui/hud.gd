@@ -116,6 +116,9 @@ var _ride_box: VBoxContainer
 var _ride_label: Label
 var _ride_bar: ProgressBar
 var _hurt_flash: ColorRect
+## Down in the sewer on EASY and NORMAL: the map and the chalk's box.
+var sewer_map: SewerMap
+var chalk_box: ItemBox
 
 
 func _ready() -> void:
@@ -308,6 +311,14 @@ func setup(p: Player, h: Caveman) -> void:
 	player.pocket_changed.connect(func(_id): _refresh_held())
 	_refresh_journal()
 	_refresh_held()
+
+
+func setup_sewer(ug: Underground) -> void:
+	sewer_map = SewerMap.new().setup(ug, player)
+	_root.add_child(sewer_map)
+	chalk_box = ItemBox.new().setup("chalk", "1")
+	chalk_box.position = Vector2(22, 334)
+	_root.add_child(chalk_box)
 
 
 func add_touch(t: TouchControls) -> void:
@@ -605,6 +616,9 @@ func _process(delta: float) -> void:
 	_prompt.text = prompt
 	_crosshair.color = Color(1, 0.85, 0.4, 0.9) if f else Color(1, 1, 1, 0.45)
 	_stamina.visible = player.stamina < 0.99
+	if chalk_box:
+		chalk_box.visible = player.chalk.available()
+		chalk_box.selected = player.chalk.in_hand()
 	_stamina.scale.x = player.stamina
 	_stamina.pivot_offset = Vector2(_stamina.size.x / 2.0, 0)
 	if _battery.visible:
@@ -687,7 +701,7 @@ func _on_message(text: String) -> void:
 func _refresh_held() -> void:
 	var lines := []
 	if player.held != "":
-		var hint := "" if GameState.touch_mode else "   [G] drop"
+		var hint := "" if GameState.touch_mode else ("   [1] put away" if player.held == "chalk" else "   [G] drop")
 		lines.append("Holding: %s%s" % [GameState.item_name(player.held), hint])
 	if GameState.two_hands:
 		var swap := "" if GameState.touch_mode else "   [Tab] swap"

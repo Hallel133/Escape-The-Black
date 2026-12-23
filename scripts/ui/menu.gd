@@ -20,6 +20,7 @@ A flare gun stuns him for a while. Each time he catches you, or you collapse, yo
 NIGHTMARE: total darkness. Your flashlight is the only light and its batteries run out - find more (E to change them).
 Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live with what it decides.
 The crowbar opens more than doors. Something runs under the island... and somewhere beyond it, another island.
+EASY and NORMAL: down there a map fills in as you walk, and you have chalk - draw on the walls and floor, it shows on the map too.
 
 CO-OP: one player hosts (Co-op on the menu); the join code is in the lobby and the pause menu.
 Two PCs, or two browsers (the web version) - not one of each.
@@ -27,6 +28,7 @@ If he catches one of you, the other has 30 seconds to help them up.
 Dressing room (on the menu): make your own camper - your partner sees it.
 
 PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
+In the sewer: 1 takes the chalk out (hold the left mouse button to draw), M opens the map.
 Phone: left side moves, right side looks, buttons on the right."""
 
 var _difficulty_btn: Button
@@ -39,6 +41,8 @@ var _t := 0.0
 var _lobby: Control
 var _lobby_status: Label
 var _lobby_codes: Label
+## Shown when the last co-op run was cut off: go back to that island.
+var _same_island: CheckButton
 var _code_edit: LineEdit
 var _start_btn: Button
 var _host_btn: Button
@@ -223,7 +227,14 @@ func _build_lobby() -> void:
 	_lobby_codes.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lobby_codes.add_theme_font_size_override("font_size", 26)
 	col.add_child(_lobby_codes)
-	_start_btn = _add_button(col, "Start", func(): Net.start_game())
+	_same_island = CheckButton.new()
+	_same_island.text = "Same island as last time (your sewer map and chalk are still there)"
+	_same_island.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_same_island.visible = false
+	col.add_child(_same_island)
+	_start_btn = _add_button(col, "Start", func():
+		Net.same_island = _same_island.visible and _same_island.button_pressed
+		Net.start_game())
 	_start_btn.disabled = true
 	_start_btn.visible = false
 	var row := HBoxContainer.new()
@@ -261,6 +272,7 @@ func _build_lobby() -> void:
 	Net.join_failed.connect(func(why: String):
 		_lobby_status.text = why
 		_lobby_codes.text = ""
+		_same_island.visible = false
 		_start_btn.visible = false
 		_host_btn.disabled = false
 		_join_btn.disabled = false)
@@ -274,6 +286,9 @@ func _on_host() -> void:
 	_host_btn.disabled = true
 	_join_btn.disabled = true
 	_start_btn.visible = true
+	var last := SewerMarks.saved()
+	_same_island.visible = not last.is_empty() and int(last["difficulty"]) == GameState.difficulty
+	_same_island.button_pressed = true
 	if not Net.web():
 		_lobby_status.text = "Room open (%s). Waiting for your partner..." % GameState.DIFFICULTY_NAMES[GameState.difficulty]
 	_show_codes()
@@ -324,6 +339,7 @@ func _on_lobby_back() -> void:
 	_lobby.visible = false
 	_host_btn.disabled = false
 	_join_btn.disabled = false
+	_same_island.visible = false
 	_start_btn.visible = false
 	_lobby_codes.text = ""
 	_lobby_status.text = ""

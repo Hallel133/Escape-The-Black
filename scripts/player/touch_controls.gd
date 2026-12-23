@@ -11,6 +11,7 @@ var _joy_touch := -1
 var _joy_origin := Vector2.ZERO
 var _joy_pos := Vector2.ZERO
 var _look_touch := -1
+var _chalk_touch := -1
 var _look_last := Vector2.ZERO
 var _pressed := {}  # touch index -> button index
 var _buttons := [
@@ -22,6 +23,9 @@ var _buttons := [
 	{"label": "LIGHT", "action": "flashlight", "anchor": Vector2(-150, 160), "r": 38.0},
 	{"label": "II", "action": "pause", "anchor": Vector2(-55, 160), "r": 34.0},
 	{"label": "SWAP", "action": "swap", "anchor": Vector2(-250, 160), "r": 38.0, "needs": "two_hands"},
+	{"label": "MAP", "action": "map", "anchor": Vector2(-55, 245), "r": 34.0, "needs": "sewer"},
+	{"label": "CHALK", "action": "chalk", "anchor": Vector2(-150, 255), "r": 38.0, "needs": "sewer"},
+	{"label": "LOOK", "action": "chalk_draw", "anchor": Vector2(-250, 255), "r": 38.0, "needs": "chalk"},
 ]
 
 
@@ -39,7 +43,36 @@ func _button_center(b: Dictionary) -> Vector2:
 
 ## Some buttons only show up once you can use them (SWAP needs the satchel).
 func _shown(b: Dictionary) -> bool:
-	return not b.has("needs") or bool(GameState.get(b.needs))
+	match b.get("needs", ""):
+		"":
+			return true
+		"sewer":
+			return player != null and player.chalk.available()
+		"chalk":
+			return player != null and player.chalk.in_hand()
+	return bool(GameState.get(b.needs))
+
+
+## The buttons on show changed (you climbed down, took the chalk out).
+var _was_shown := ""
+
+
+func _process(_delta: float) -> void:
+	var now := ""
+	for b in _buttons:
+		now += "1" if _shown(b) else "0"
+	if player:
+		now += str(player.chalk.touch_draw)
+	if now != _was_shown:
+		_was_shown = now
+		queue_redraw()
+
+
+## With the chalk out the picture is your wall: a finger anywhere but on the
+## joystick's corner draws right where it touches.
+func _on_wall(pos: Vector2) -> bool:
+	var corner := pos.x < 300.0 and pos.y > get_viewport_rect().size.y - 300.0
+	return player != null and player.chalk.finger_draws() and not corner
 
 
 func _button_at(pos: Vector2) -> int:
@@ -65,6 +98,10 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 		if b >= 0:
 			_pressed[e.index] = b
 			Input.action_press(_buttons[b].action)
+		elif _on_wall(e.position):
+			if _chalk_touch == -1:
+				_chalk_touch = e.index
+				player.chalk.finger = e.position
 		elif e.position.x < half and _joy_touch == -1:
 			_joy_touch = e.index
 			_joy_origin = e.position
@@ -81,6 +118,9 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 			_set_move(Vector2.ZERO)
 		if e.index == _look_touch:
 			_look_touch = -1
+		if e.index == _chalk_touch:
+			_chalk_touch = -1
+			player.chalk.finger = Vector2.INF
 	queue_redraw()
 
 
@@ -90,6 +130,8 @@ func _on_drag(e: InputEventScreenDrag) -> void:
 		var v := (_joy_pos - _joy_origin) / 80.0
 		_set_move(v.limit_length(1.0))
 		queue_redraw()
+	elif e.index == _chalk_touch:
+		player.chalk.finger = e.position
 	elif e.index == _look_touch:
 		var d := e.position - _look_last
 		_look_last = e.position
@@ -108,6 +150,9 @@ func release_all() -> void:
 	_pressed.clear()
 	_joy_touch = -1
 	_look_touch = -1
+	_chalk_touch = -1
+	if player:
+		player.chalk.finger = Vector2.INF
 	_set_move(Vector2.ZERO)
 	queue_redraw()
 
@@ -130,5 +175,8 @@ func _draw() -> void:
 		draw_circle(c, b.r, Color(1, 1, 1, 0.22 if held else 0.1))
 		draw_arc(c, b.r, 0, TAU, 32, Color(1, 1, 1, 0.35), 2.0)
 		var fs := 18 if b.r > 40.0 else 14
-		var w := font.get_string_size(b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, c + Vector2(-w / 2.0, fs * 0.35), b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.8))
+		var label: String = b.label
+		if b.action == "chalk_draw":
+			label = "LOOK" if player.chalk.touch_draw else "DRAW"
+		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, c + Vector2(-w / 2.0, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.8))

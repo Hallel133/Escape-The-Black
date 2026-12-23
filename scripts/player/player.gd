@@ -83,6 +83,7 @@ var _ride_yaw := 0.0
 var _saved_layers := Vector2i.ZERO
 var _walk_id := 0
 var actions: PlayerActions
+var chalk: Chalk
 ## Knocked down by a hard landing (lying on the ground, then getting up).
 var knocked_down := false
 ## The highest point since you last stood on the ground (fall height).
@@ -155,6 +156,10 @@ func _ready() -> void:
 	actions.name = "Actions"
 	add_child(actions)
 	actions.setup(self)
+	chalk = Chalk.new()
+	chalk.name = "Chalk"
+	chalk.setup(self)
+	add_child(chalk)
 
 	if not GameState.touch_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -214,7 +219,7 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 
-	if Input.is_action_just_pressed("interact"):
+	if Input.is_action_just_pressed("interact") and not chalk.takes_click():
 		_use()
 	if hidden_in:
 		_eye = lerpf(_eye, hidden_in.cam_height, 10.0 * delta)
@@ -615,6 +620,7 @@ func held_model() -> Node3D:
 
 
 func take_item(p: Pickup) -> void:
+	chalk.put_away()
 	var at := p.global_position
 	var id := p.item_id
 	p.queue_free()
@@ -637,6 +643,9 @@ func set_pocket(id: String) -> void:
 
 ## Swaps the item in your hand with the one in the satchel.
 func swap_items() -> void:
+	if chalk.in_hand():
+		chalk.put_away()
+		return
 	if not GameState.two_hands or (held == "" and pocket == ""):
 		return
 	var was := held
@@ -650,6 +659,9 @@ func consume_item() -> void:
 
 
 func drop_item() -> void:
+	if chalk.in_hand():
+		chalk.put_away()  # it goes back in its box, never on the floor
+		return
 	if held == "":
 		return
 	var forward := -global_basis.z

@@ -279,6 +279,7 @@ func _build_all() -> void:
 	_streams["chop"] = _wav(_chop())
 	_streams["flick"] = _wav(_flick())
 	_streams["zap"] = _wav(_zap())
+	_streams["chalk"] = _wav(_chalk(), true)
 
 
 func _wav(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:
@@ -693,6 +694,20 @@ func _pour() -> PackedFloat32Array:
 		var glug := maxf(0.0, sin(TAU * 5.0 * t)) ** 3
 		var bubble := sin(TAU * (180.0 + 90.0 * glug) * t) * glug * 0.25
 		b[i] = lp * (0.35 + 0.4 * glug) + bubble
+	return b
+
+
+## Chalk on brick: a dry hiss that catches on every grain.
+func _chalk() -> PackedFloat32Array:
+	var b := _buf(0.7)
+	var lp := 0.0
+	var grit := 0.5
+	for i in b.size():
+		var n := _noise()
+		lp = lerpf(lp, n, 0.35)
+		if i % 90 == 0:
+			grit = lerpf(grit, _rng.randf_range(0.25, 1.0), 0.6)
+		b[i] = (n - lp) * grit * 0.7
 	return b
 
 

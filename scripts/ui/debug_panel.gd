@@ -149,6 +149,8 @@ func _build() -> void:
 	_section(box, "Items")
 	_item_pick = OptionButton.new()
 	for id in GameState.ITEMS:
+		if id == "chalk":
+			continue  # it has its own box (down in the sewer)
 		_item_pick.add_item(GameState.ITEMS[id])
 		_item_pick.set_item_metadata(_item_pick.item_count - 1, id)
 	box.add_child(_row([_item_pick, _button("Give", _give)]))
@@ -230,6 +232,7 @@ func _refresh_places() -> void:
 # --- actions -------------------------------------------------------------------
 
 func _give() -> void:
+	main.player.chalk.put_away()
 	main.player.set_held(_item_pick.get_item_metadata(_item_pick.selected))
 
 
