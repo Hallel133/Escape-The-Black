@@ -481,7 +481,7 @@ func _dress() -> void:
 	_shuffle(straights)
 	var texts := [
 		["A NOTE, SOAKED", "Day 9. We found the old sewer under the bunker. He doesn't like it down here, the water hides our smell.\nThe tunnel east goes under the sea. Marta says there is another island at the end of it."],
-		["A NOTE, BLOODY", "He came down after Jonas. I heard him in the pipes all night, sniffing.\nIf you hear breathing in the tunnel, it is not the water."],
+		["A NOTE, TORN" if Portal.tame() else "A NOTE, BLOODY", "He came down after Jonas. I heard him in the pipes all night, sniffing.\nIf you hear breathing in the tunnel, it is not the water."],
 		["A NOTE, SCRATCHED INTO THE BRICK", "KEY IN THE DEAD END\nOPENS THE BOX ON THE BIG TREE\nTHE RADIO IS IN THE BOX\nDON'T TURN THE LIGHT OFF"],
 	]
 	for i in mini(texts.size(), dead_ends.size()):
@@ -491,7 +491,7 @@ func _dress() -> void:
 		nt.setup(texts[i][0], texts[i][1])
 		notes.append(nt)
 	# A body face down in the water, crates and barrels.
-	if not straights.is_empty():
+	if not straights.is_empty() and not Portal.tame():
 		_corpse(straights[0])
 	for i in mini(6, dead_ends.size()):
 		var p: Vector3 = dead_ends[(i + 3) % dead_ends.size()]

@@ -349,7 +349,7 @@ func send_all() -> void:
 
 ## Chalk news from the partner's machine.
 func net_event(event: String, args: Array) -> void:
-	if args.is_empty():
+	if args.is_empty() or (Portal.tame() and event != "chalk_seen"):
 		return
 	match event:
 		"chalk_seen":

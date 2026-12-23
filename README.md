@@ -230,6 +230,12 @@ and trigger or force any Fate.
 
 Install the export templates once: *Editor → Manage Export Templates → Download*. Presets are in `export_presets.cfg`.
 
+* **CrazyGames and Poki**: `GODOT=godot tools/portals/build.sh crazygames|poki <out_dir>` makes the zip to
+  upload (about 34 MB). It carries the portal's SDK (`tools/portals/bridge.js`, `scripts/autoload/portal.gd`):
+  ads between days, one "watch an ad for one more day" offer per run, playing / not playing events, the portal's
+  mute, and on CrazyGames friends' invitations. These builds have no blood, no bodies, no photo and no debug
+  panel; a click on Play goes straight into the game. Poki's has no co-op (its pages can't reach other servers).
+  `TEST=1` builds are for `tools/portals/check.js`, which plays them in a browser and checks the portals' rules.
 * **Web**: Project → Export → Web, or from the command line:
   `godot --headless --export-release "Web" build/web/index.html`
   Serve the folder over HTTP to play, for example `python3 -m http.server -d build/web`, then open `http://localhost:8000`.

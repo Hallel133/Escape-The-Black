@@ -70,6 +70,8 @@ var _link: WebRtcLink
 
 
 func supported() -> bool:
+	if not Portal.coop_allowed():
+		return false
 	if web():
 		return ClassDB.class_exists("WebRTCMultiplayerPeer")
 	return ClassDB.class_exists("ENetMultiplayerPeer")
@@ -244,6 +246,8 @@ func join(code: String) -> String:
 
 ## Leaves the room (and closes the router port).
 func leave() -> void:
+	if active:
+		Portal.room("")
 	_closing = true
 	if _link:
 		_link.close()
@@ -279,6 +283,7 @@ func _on_peer_connected(id: int) -> void:
 	if is_host and partner_id != 0:
 		return
 	print("coop: partner connected (peer %d)" % id)
+	Portal.room(lan_code)
 	partner_id = id
 	partner_look = Look.GUEST if is_host else Look.HOST
 	_rpc_look.rpc_id(id, Look.mine())
@@ -381,6 +386,7 @@ func _web_host(code: String) -> String:
 	upnp_status = "Works from anywhere: your partner opens the game in their browser and types the code."
 	pass
 	print("coop: hosting room ", lan_code)
+	Portal.room(lan_code, true)
 	return ""
 
 
@@ -401,6 +407,7 @@ func _web_join(code: String) -> String:
 	lan_code = show_code(code)
 	status_changed.emit("Looking for room %s..." % lan_code)
 	print("coop: joining room ", lan_code)
+	Portal.room(lan_code)
 	return ""
 
 
@@ -655,6 +662,8 @@ func _rpc_noise(pos: Vector3, loudness: float, source: String) -> void:
 ## Something happened that the partner has to act on (caught, downed,
 ## revived, a day lost, escaped...).
 func send(event: String, args: Array = []) -> void:
+	if Portal.tame() and event in ["chalk", "chalk_end", "chalk_all"]:
+		return
 	if active and in_game and partner_id != 0:
 		_rpc_event.rpc_id(partner_id, event, args)
 

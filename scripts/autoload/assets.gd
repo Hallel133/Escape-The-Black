@@ -104,7 +104,7 @@ func has_pbr(name: String) -> bool:
 
 
 func surface(name: String, tint := Color.WHITE, roughness := 0.9, metallic := 0.0, tri := 0.0, world := true) -> BaseMaterial3D:
-	var black := GameState.nightmare() and NIGHTMARE_TEX.has(name)
+	var black := GameState.nightmare() and not Portal.tame() and NIGHTMARE_TEX.has(name)
 	var key := "%s/%s/%s/%s/%s/%s/%s" % [name, tint.to_html(), roughness, metallic, tri, world, black]
 	if _materials.has(key):
 		return _materials[key]

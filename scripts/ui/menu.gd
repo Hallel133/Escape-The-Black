@@ -95,7 +95,7 @@ func _ready() -> void:
 		_title = label
 
 	var sub := Label.new()
-	sub.text = "v1.3 - an island horror"
+	sub.text = "an island horror"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 18)
 	sub.modulate = Color(0.7, 0.7, 0.7)
@@ -141,6 +141,10 @@ func _ready() -> void:
 	scroll.add_child(center)
 	_help = Label.new()
 	_help.text = HOW_TO_PLAY
+	if not Net.supported():
+		# No co-op here: leave out what it says about it.
+		var co := HOW_TO_PLAY.find("CO-OP:")
+		_help.text = HOW_TO_PLAY.erase(co, HOW_TO_PLAY.find("PC: WASD") - co)
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_help.custom_minimum_size = Vector2(minf(860.0, get_viewport_rect().size.x - 80.0), 0)
 	_help.add_theme_font_size_override("font_size", 17)
@@ -155,6 +159,26 @@ func _ready() -> void:
 	if Net.active:
 		Net.leave()
 	Net.run_page_hook()
+	Portal.loaded()
+	Portal.invited.connect(_on_invited)
+	if Portal.invite != "":
+		_on_invited(Portal.invite)
+	elif Portal.instant_room:
+		Portal.instant_room = false
+		_lobby.visible = true
+		_on_host()
+
+
+## CrazyGames: a friend's invitation opens the lobby and joins their room.
+func _on_invited(code: String) -> void:
+	Portal.invite = ""
+	if not Net.supported():
+		return
+	Net.leave()
+	_lobby.visible = true
+	_code_edit.text = code
+	_join_btn.disabled = false
+	_on_join()
 
 
 ## Your camper at the right, the dressing room under them.

@@ -323,6 +323,10 @@ func setup_sewer(ug: Underground) -> void:
 
 func add_touch(t: TouchControls) -> void:
 	touch = t
+	if Portal.active():
+		# The portals' bigger text would run under the buttons in that corner.
+		_journal.offset_left -= 290
+		_journal.offset_right -= 290
 	t.process_mode = Node.PROCESS_MODE_ALWAYS
 	_root.add_child(t)
 	_held.offset_top = -110
@@ -384,7 +388,9 @@ func _build_pause() -> void:
 		var code := Net.internet_code if Net.internet_code != "" else Net.lan_code
 		DisplayServer.clipboard_set(code)
 		_coop_copy.text = "Copied: " + code)
-	_button("Resume", box, set_paused.bind(false))
+	if Portal.active():
+		_label(18, HORIZONTAL_ALIGNMENT_CENTER, box).text = "Leaving ends this run: it isn't saved."
+	_button("Resume", box, _resume)
 	_button("Restart", box, func(): restart_requested.emit())
 	_button("Main Menu", box, func(): menu_requested.emit())
 
@@ -541,6 +547,46 @@ func subtitle(text: String, seconds := 3.5) -> void:
 	_sub_t = seconds
 
 
+func _resume() -> void:
+	if not Net.in_game:
+		await Portal.resume_break()
+	set_paused(false)
+
+
+## Out of days, on a portal: give up, or watch an ad for one more day.
+## Both choices look the same.
+func offer_day() -> bool:
+	var box := _panel()
+	_label(44, HORIZONTAL_ALIGNMENT_CENTER, box).text = "THAT WAS YOUR LAST DAY"
+	_label(20, HORIZONTAL_ALIGNMENT_CENTER, box).text = "You can end it here, or watch a video ad and wake up for one more day."
+	var choice := [-1]
+	for i in 2:
+		var b := _button(["End it here", "Watch an ad: one more day"][i], box, func(): choice[0] = i)
+		b.custom_minimum_size = Vector2(420, 60)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		if i == 1:
+			b.icon = _video_icon()
+	box.get_parent().visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	while choice[0] < 0:
+		await get_tree().process_frame
+	if not GameState.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	box.get_parent().queue_free()
+	return choice[0] == 1
+
+
+## A little screen with a play sign.
+func _video_icon() -> ImageTexture:
+	var img := Image.create(34, 24, false, Image.FORMAT_RGBA8)
+	img.fill_rect(Rect2i(0, 0, 34, 24), Color.WHITE)
+	img.fill_rect(Rect2i(3, 3, 28, 18), Color(0, 0, 0, 0))
+	for x in 12:
+		var half := roundi((12 - x) * 0.5)
+		img.fill_rect(Rect2i(12 + x, 12 - half, 1, half * 2), Color.WHITE)
+	return ImageTexture.create_from_image(img)
+
+
 func set_paused(p: bool) -> void:
 	if ended:
 		return
@@ -592,8 +638,11 @@ func show_end(won: bool, ending: String) -> void:
 func _process(delta: float) -> void:
 	_sub_t -= delta
 	_subtitle.modulate.a = clampf(_sub_t * 2.0, 0.0, 1.0)
-	if Input.is_action_just_pressed("pause") and not ended and player and (not player.input_locked or (Net.in_game and not paused)):
-		set_paused(not paused)
+	if Input.is_action_just_pressed("pause") and not ended and player and (not player.input_locked or (Net.in_game and not paused)) and not Portal.in_ad:
+		if paused:
+			_resume()
+		else:
+			set_paused(true)
 	if paused and _coop_box and _coop_box.visible:
 		_coop_t -= delta
 		if _coop_t <= 0.0:

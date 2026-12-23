@@ -14,6 +14,8 @@ var survival: Survival
 ## Ending cutscenes (tests turn them off to run the routes quickly).
 var play_endings := true
 var _busy := false
+## The world is handed to the player (the loading screen is gone).
+var _started := false
 ## Co-op: your partner (RemotePlayer), how long you can stay down.
 var partner: RemotePlayer
 const DOWN_TIME := 30.0
@@ -28,6 +30,7 @@ signal built
 
 func _ready() -> void:
 	add_to_group("main")
+	Portal.invited.connect(_on_invited)
 	get_tree().paused = false
 	_build_environment()
 
@@ -117,9 +120,11 @@ func _setup_coop() -> void:
 
 ## Starts the game (the intro, or straight to day 1).
 func start() -> void:
+	_started = true
 	if partner and island.underground.marks:
 		island.underground.marks.send_all()
-	if GameState.skip_intro:
+	# Portals want you in the game one click after the page opens.
+	if GameState.skip_intro or Portal.active():
 		_intro()
 	else:
 		_cinematic_intro()
@@ -543,10 +548,15 @@ func _lose_day(fainted: bool, shared := false) -> void:
 		island.spawn_pickup(player.pocket, where + Vector3(0.6, 0.05, 0.3))
 		player.set_pocket("")
 	GameState.day += 1
+	var bought := false
 	if GameState.day > GameState.MAX_DAYS:
 		GameState.day = GameState.MAX_DAYS
-		await _game_over(not fainted)
-		return
+		bought = await _one_more_day()
+		if not bought:
+			await _game_over(not fainted)
+			return
+	elif partner == null:
+		await Portal.ad_break()
 
 	var activity := GameState.last_activity_pos if GameState.last_activity_pos != Vector3.ZERO else where
 	if partner == null or Net.is_host:
@@ -574,6 +584,8 @@ func _lose_day(fainted: bool, shared := false) -> void:
 		text = "Nobody came. He dragged you both back to his hut.\nHe has set new traps where you were busy."
 	if days_left == 1:
 		text = "This is your last chance."
+	if bought:
+		text = "You wake up after all. One more day - make it count."
 	hud.show_card("DAY %d" % GameState.day, text)
 	await get_tree().create_timer(2.8).timeout
 	hud.hide_card()
@@ -581,6 +593,23 @@ func _lose_day(fainted: bool, shared := false) -> void:
 	player.input_locked = false
 	caveman.enabled = true
 	_busy = false
+
+
+## Portals: once a run, an ad buys one more day (never in co-op).
+func _one_more_day() -> bool:
+	if partner or not Portal.can_offer():
+		return false
+	Portal.offered()
+	return await hud.offer_day() and await Portal.reward()
+
+
+## Whether the player is playing right now (not a menu, a cutscene, an end).
+func in_play() -> bool:
+	return _started and not _busy and hud != null and not hud.paused and not hud.ended
+
+
+func _on_invited(_code: String) -> void:
+	_to_menu()
 
 
 ## Out of days. If he caught you, the last thing you see is his face.
@@ -620,6 +649,7 @@ func _on_escaped(ending: String, from_partner := false) -> void:
 	if touch:
 		touch.release_all()
 	Sfx.play("win", -6.0)
+	Portal.won()
 	if play_endings:
 		await play_ending(ending)
 	else:
@@ -636,6 +666,8 @@ func _restart() -> void:
 		else:
 			GameState.say("Only the host can start a new game.")
 		return
+	if not Portal.was_offered():
+		await Portal.ad_break()
 	GameState.new_game()
 	get_tree().change_scene_to_file("res://scenes/loading.tscn")
 

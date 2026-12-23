@@ -147,7 +147,7 @@ func build(run_seed: int) -> void:
 	_place_items()
 	_build_locations()
 	_dress()
-	if GameState.nightmare():
+	if GameState.nightmare() and not Portal.tame():
 		_build_nightmare()
 	await _tick("Teaching him the paths", 0.8)
 	_bake_navigation()

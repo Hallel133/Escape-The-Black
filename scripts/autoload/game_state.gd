@@ -129,11 +129,13 @@ var _touch_start := {}
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	touch_mode = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+	touch_mode = Portal.touch(touch_mode)
 	_setup_input()
 	new_game()
 
 
 func new_game() -> void:
+	Portal.new_run()
 	day = 1
 	run_seed = randi()
 	last_activity_pos = Vector3.ZERO
@@ -331,7 +333,7 @@ func _konami_step(code: int) -> void:
 
 
 func unlock_debug() -> void:
-	if debug_enabled:
+	if debug_enabled or Portal.active():
 		return
 	debug_enabled = true
 	Sfx.play("fix", -4.0, 1.5)
