@@ -16,6 +16,7 @@ down into the sewer after you), real metal, and survivor characters for the play
 Version **1.3** adds the **dressing room**: design your own camper, and your co-op partner sees them.
 Version **1.4** adds a **sewer map** that fills in as you walk and **chalk** to draw on the walls and
 floor with (Easy and Normal), and if he catches you on the last day he takes his mask off.
+Version **1.4.1** gives the photo face to him alone: campers always keep their own.
 
 Since 1.1 the world is dressed with real, scanned assets: PBR textures and photogrammetry
 models from Poly Haven, photographed leaves and grass from ambientCG, and recorded sounds from
@@ -102,9 +103,10 @@ Your camper stands at the side of the main menu, with **Dressing room** under th
 (12 shapes, eyes, eyebrows, nose, mouth, skin), hair, facial hair, hat, glasses, build, clothes, boots and
 backpack, with colours; drag to turn, or press **Random**. The look is saved in `user://look.json`.
 
-NIGHTMARE can swap every camper's face for a photo, and put a few of them in the jungle: put a front-facing
-picture (about 112x144) at `assets/textures/photo_face.png`. It is not in the repository; without it,
-everyone keeps their own face.
+The face under the Black's mask can be a photo: put a front-facing picture (about 112x144) at
+`assets/textures/photo_face.png`. In NIGHTMARE he then walks around without the mask; otherwise he takes
+it off if he catches you on the last day. The picture is not in the repository; without it he keeps the
+mask on, and under it there is no face at all.
 
 The pieces are built by `tools/blender/camper_parts.py` (all of them are in `assets/source/camper.blend`,
 to look at or edit by hand) and listed in `scripts/player/look.gd`.
@@ -257,6 +259,8 @@ godot --headless --path . res://tests/smoke_test.tscn
 godot --headless --path . res://tests/chalk_test.tscn
 godot --headless --path . res://tests/chalk_test.tscn -- hard
 godot --headless --path . res://tests/last_day_test.tscn
+# Whose face the photo is (NIGHTMARE; with a display and a path: a picture)
+godot --headless --path . res://tests/black_face_test.tscn
 # Co-op end to end: a host and a client game on this machine play through the shared parts
 # (codes, same world, moves, items, doors, progress, the caveman, down/revive, a lost day, leaving)
 GODOT=godot tools/run_net_test.sh
@@ -280,7 +284,6 @@ godot --path . res://tests/gallery.tscn -- /tmp/gallery [caveman]              #
 godot --path . res://tests/model_views.tscn -- /tmp/views ufo,helicopter       # any model from 5 sides
 godot --path . res://tests/menu_shot.tscn -- /tmp/dress.png dress:Face          # the dressing room (or lobby, nightmare)
 godot --path . res://tests/camper_shots.tscn -- /tmp/camper                    # every face, beard, hat, clothes...
-godot --path . res://tests/photo_guy_shot.tscn -- /tmp/guy.png                 # NIGHTMARE's photo campers
 godot --path . res://tests/survivor_shots.tscn -- /tmp/survivors               # both survivors, every animation
 godot --path . res://tests/body_shots.tscn -- /tmp/body                        # ragdoll, getting up, climbing in
 godot --path . res://tests/metal_shots.tscn -- /tmp/metal                      # metals by flashlight

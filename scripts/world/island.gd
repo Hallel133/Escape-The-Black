@@ -867,21 +867,6 @@ func _build_nightmare() -> void:
 		if height_at(p.x, p.y) < 0.5 or near_landmark(p, 0.5, false):
 			continue
 		_model("skull_post", ground_v(p), _rng.randf() * TAU)
-	# Someone smiling, here and there (his own dice, so the island for a
-	# given seed stays the same without him).
-	if CamperModel.photo():
-		var dice := RandomNumberGenerator.new()
-		dice.seed = GameState.run_seed + 77
-		var left := 3
-		for k in 60:
-			var p := Vector2(dice.randf_range(-38, 38), dice.randf_range(-34, 40))
-			if left == 0 or height_at(p.x, p.y) < 0.6 or near_landmark(p, 1.0):
-				continue
-			var guy := Look.HOST.duplicate()
-			for key: String in guy:
-				guy[key] = dice.randi() % Look.count(key)
-			PhotoGuy.place(nav, ground_v(p), guy)
-			left -= 1
 	# Blood sprayed on the walls (decals need Forward+).
 	if GameState.hq():
 		var hut := ground_v(HUT)

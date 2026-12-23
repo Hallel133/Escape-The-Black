@@ -86,7 +86,7 @@ func open() -> void:
 	look = Look.mine().duplicate()
 	view.dress(look)
 	visible = true
-	_note.text = "Drag to turn." if CamperModel.photo() == null else "Drag to turn. (In NIGHTMARE you all get another face.)"
+	_note.text = "Drag to turn."
 	show_tab("Face")
 
 

@@ -2,7 +2,7 @@ extends Node3D
 ## Every piece of the character creator, dressed on campers side by side,
 ## and a check that each choice shows a real mesh.
 ##   godot --path . res://tests/camper_shots.tscn -- <out_dir> [sheet ...]
-## Sheets: faces features beards hair hats clothes body nightmare (default: all).
+## Sheets: faces features beards hair hats clothes body (default: all).
 
 var out_dir := "user://camper"
 var failures := 0
@@ -35,7 +35,7 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 	_check_pieces()
-	var sheets := args.slice(1) if args.size() > 1 else PackedStringArray(["faces", "features", "beards", "hair", "hats", "clothes", "body", "nightmare"])
+	var sheets := args.slice(1) if args.size() > 1 else PackedStringArray(["faces", "features", "beards", "hair", "hats", "clothes", "body"])
 	if DisplayServer.get_name() != "headless":
 		for s in sheets:
 			await call("_sheet_" + s)
@@ -72,7 +72,7 @@ func _check_pieces() -> void:
 
 
 ## Campers in a grid; each entry changes HOST's look. `zoom`: faces only.
-func _grid(name: String, looks: Array, cols: int, zoom: bool, yaw := 25.0, nightmare := false) -> void:
+func _grid(name: String, looks: Array, cols: int, zoom: bool, yaw := 25.0) -> void:
 	if stage:
 		stage.queue_free()
 	stage = Node3D.new()
@@ -85,12 +85,12 @@ func _grid(name: String, looks: Array, cols: int, zoom: bool, yaw := 25.0, night
 		look.merge(looks[i], true)
 		var m := Assets.instance(SurvivorBody.MODEL)
 		stage.add_child(m)
-		CamperModel.dress(m, look, nightmare)
+		CamperModel.dress(m, look)
 		m.position = Vector3((i % cols - (cols - 1) / 2.0) * step.x, -(i / cols) * step.y, 0)
 		m.rotation_degrees.y = yaw
 		if zoom:
 			for mi in m.find_children("*", "MeshInstance3D", true, false):
-				if not (CamperModel._on_head(mi.name) or mi.name == "photo_head"):
+				if not CamperModel._on_head(mi.name):
 					(mi as MeshInstance3D).visible = false
 		var ap := m.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		ap.play("relax" if ap.has_animation("relax") else "idle")
@@ -145,6 +145,3 @@ func _sheet_body() -> void:
 	await _grid("builds", _each("build", {"pack": 0, "top": 3}) + [Look.GUEST], 5, false, 15.0)
 
 
-func _sheet_nightmare() -> void:
-	await _grid("nightmare", [{}], 1, true, 0.0, true)
-	await _grid("nightmare_body", [{}, Look.GUEST], 2, false, 25.0, true)

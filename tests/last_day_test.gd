@@ -19,6 +19,6 @@ func _ready() -> void:
 	while not main.hud.ended and t < 60.0:
 		await get_tree().process_frame
 		t += get_process_delta_time() / Engine.time_scale
-	var ok: bool = main.hud.ended and seen.size() == 2 and main.hud._end_panel.visible
+	var ok: bool = main.hud.ended and seen.size() == 2 and main.caveman.barefaced and main.hud._end_panel.visible
 	print("%s  caught on day 5: %d cutscenes (mask off, campfire), then GAME OVER (%.0f s)" % ["PASS" if ok else "FAIL", seen.size(), t])
 	get_tree().quit(0 if ok else 1)

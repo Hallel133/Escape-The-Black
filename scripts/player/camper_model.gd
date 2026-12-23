@@ -43,15 +43,15 @@ const BUILDS := [
 static var _materials := {}
 
 
-## The nightmare photo, if it is in this copy of the game.
+## The photo of the face under his mask (Caveman.show_face), if it is in
+## this copy of the game. Campers never wear it.
 static func photo() -> Texture2D:
 	return load(PHOTO) if ResourceLoader.exists(PHOTO) else null
 
 
-## Puts `look` on the model. `nightmare`: the head becomes the photo head.
-static func dress(model: Node3D, look: Dictionary, nightmare := false) -> void:
-	var face_photo := photo() if nightmare else null
-	var show := _visible_parts(look, face_photo != null)
+## Puts `look` on the model.
+static func dress(model: Node3D, look: Dictionary) -> void:
+	var show := _visible_parts(look)
 	var hat := option(look, "hat")
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
@@ -67,7 +67,7 @@ static func dress(model: Node3D, look: Dictionary, nightmare := false) -> void:
 			mi.mesh = _bent(mi.get_meta("src"), part, look)
 		for i in mi.mesh.get_surface_count():
 			var slot := (mi.get_meta("src") as Mesh).surface_get_material(i).resource_name.get_slice(".", 0)
-			mi.set_surface_override_material(i, paint(slot, look, face_photo))
+			mi.set_surface_override_material(i, paint(slot, look))
 
 
 static func option(look: Dictionary, key: String) -> String:
@@ -81,13 +81,10 @@ static func _on_head(part: String) -> bool:
 	return false
 
 
-static func _visible_parts(look: Dictionary, photo_head: bool) -> Dictionary:
+static func _visible_parts(look: Dictionary) -> Dictionary:
 	var out := {"hands": true, "torch": true}
 	for key: String in ["top", "pants", "boots", "pack", "neck"]:
 		out[Look.PIECES[key][1] + option(look, key)] = true
-	if photo_head:
-		out["photo_head"] = true
-		return out
 	out["head"] = true
 	for key: String in ["eyes", "brows", "nose", "mouth", "beard", "hat", "glasses"]:
 		out[Look.PIECES[key][1] + option(look, key)] = true
@@ -193,7 +190,7 @@ static func _flat_normals(v: PackedVector3Array, idx: PackedInt32Array) -> Packe
 
 # --- colours --------------------------------------------------------------------------
 
-static func paint(slot: String, look: Dictionary, face_photo: Texture2D) -> Material:
+static func paint(slot: String, look: Dictionary, face_photo: Texture2D = null) -> Material:
 	var skin := Look.color(look, "skin")
 	var hair := Look.color(look, "hair_color")
 	if face_photo:

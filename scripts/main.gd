@@ -586,7 +586,7 @@ func _lose_day(fainted: bool, shared := false) -> void:
 ## Out of days. If he caught you, the last thing you see is his face.
 func _game_over(caught: bool) -> void:
 	if play_endings:
-		if caught:
+		if caught and not caveman.barefaced:
 			await play_ending("unmask")
 		await play_ending("gameover")
 	_show_end(false, "")

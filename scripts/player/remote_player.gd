@@ -44,7 +44,7 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position.y = 0.875
 	add_child(cs)
-	body = SurvivorBody.new().setup(look, GameState.nightmare())
+	body = SurvivorBody.new().setup(look)
 	add_child(body)
 	camera = Node3D.new()
 	camera.name = "Eyes"

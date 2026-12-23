@@ -54,6 +54,8 @@ var _current_anim := ""
 var _attacking := 0.0
 var _say_t := 0.0
 var _eyes: OmniLight3D
+## His face shows (NIGHTMARE, or he has taken the mask off).
+var barefaced := false
 ## Roaring when he first spots you (he stops for it), and the pounce once
 ## he is close.
 var _roar_t := 0.0
@@ -102,6 +104,10 @@ func _ready() -> void:
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_play("idle")
+	if GameState.nightmare() and CamperModel.photo():
+		# NIGHTMARE: he doesn't bother with the mask.
+		show_face()
+		drop_mask()
 	var skels := model.find_children("*", "Skeleton3D", true, false)
 	if not skels.is_empty():
 		skeleton = skels[0] as Skeleton3D
@@ -904,6 +910,7 @@ func play_grab() -> void:
 ## (CamperModel.photo), or no face at all. The mask itself is still there
 ## until the "unmask" animation pulls it off.
 func show_face() -> void:
+	barefaced = true
 	var look := Look.HOST.duplicate()
 	look["skin"] = Look.count("skin") - 1
 	var face := model.find_child("face", true, false) as MeshInstance3D

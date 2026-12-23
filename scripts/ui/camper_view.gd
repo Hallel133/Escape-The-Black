@@ -4,7 +4,6 @@ extends SubViewportContainer
 ## lobby. Drag to turn them; focus("face") moves the camera in.
 
 var look := {}
-var nightmare := false
 var draggable := true
 var body: SurvivorBody
 
@@ -15,9 +14,8 @@ var _close := 0.0
 var _close_goal := 0.0
 
 
-func _init(l: Dictionary = {}, photo_face := false) -> void:
+func _init(l: Dictionary = {}) -> void:
 	look = l if not l.is_empty() else Look.HOST
-	nightmare = photo_face
 	stretch = true
 
 
@@ -49,18 +47,17 @@ func _ready() -> void:
 	_cam = Camera3D.new()
 	_cam.fov = 28.0
 	_view.add_child(_cam)
-	body = SurvivorBody.new().setup(look, nightmare)
+	body = SurvivorBody.new().setup(look)
 	body.stand_anim = "relax"
 	body.flashlight_on = false
 	_view.add_child(body)
 	_place_camera()
 
 
-func dress(l: Dictionary, photo_face := false) -> void:
+func dress(l: Dictionary) -> void:
 	look = l
-	nightmare = photo_face
 	if body:
-		body.dress(l, photo_face)
+		body.dress(l)
 
 
 ## "face", or "" for the whole body.

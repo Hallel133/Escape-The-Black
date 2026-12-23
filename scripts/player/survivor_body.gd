@@ -21,8 +21,6 @@ const TORCH_REST := Vector3(-0.292, 0.745, 0.034)
 const MODEL := "camper"
 
 var look := Look.HOST
-## NIGHTMARE: the head is the photo head.
-var nightmare := false
 ## The standing animation ("relax" in the menu: the torch hangs).
 var stand_anim := "idle"
 var model: Node3D
@@ -68,18 +66,16 @@ class AimModifier extends SkeletonModifier3D:
 			sk.set_bone_global_pose(i, pose)
 
 
-func setup(l: Dictionary, photo_face := false) -> SurvivorBody:
+func setup(l: Dictionary) -> SurvivorBody:
 	look = l
-	nightmare = photo_face
 	return self
 
 
 ## Changes the look on the spot (the dressing room).
-func dress(l: Dictionary, photo_face := nightmare) -> void:
+func dress(l: Dictionary) -> void:
 	look = l
-	nightmare = photo_face
 	if model:
-		CamperModel.dress(model, look, nightmare)
+		CamperModel.dress(model, look)
 
 
 func _ready() -> void:
@@ -90,7 +86,7 @@ func _ready() -> void:
 		return
 	print("coop: survivor body loaded '%s'" % MODEL)
 	add_child(model)
-	CamperModel.dress(model, look, nightmare)
+	CamperModel.dress(model, look)
 	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	var skels := model.find_children("*", "Skeleton3D", true, false)
 	if skels.is_empty():

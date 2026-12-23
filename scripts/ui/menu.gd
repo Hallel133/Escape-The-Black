@@ -150,8 +150,8 @@ func _ready() -> void:
 	_dressing = DressingRoom.new()
 	add_child(_dressing)
 	_dressing.closed.connect(func():
-		_camper.dress(Look.mine(), GameState.nightmare())
-		_lobby_me.dress(Look.mine(), GameState.nightmare()))
+		_camper.dress(Look.mine())
+		_lobby_me.dress(Look.mine()))
 	if Net.active:
 		Net.leave()
 	Net.run_page_hook()
@@ -171,7 +171,7 @@ func _build_camper() -> void:
 	side.offset_bottom = -28
 	side.add_theme_constant_override("separation", 6)
 	add_child(side)
-	_camper = CamperView.new(Look.mine(), GameState.nightmare())
+	_camper = CamperView.new(Look.mine())
 	_camper.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side.add_child(_camper)
 	var b := _add_button(side, "Dressing room", func(): _dressing.open())
@@ -195,7 +195,7 @@ func _build_lobby() -> void:
 	_lobby.add_child(col)
 	# Both of you, either side of the room code.
 	for mine: bool in [true, false]:
-		var v := CamperView.new(Look.mine() if mine else Look.GUEST, GameState.nightmare())
+		var v := CamperView.new(Look.mine() if mine else Look.GUEST)
 		v.anchor_left = 0.0 if mine else 1.0
 		v.anchor_right = v.anchor_left
 		v.anchor_bottom = 1.0
@@ -323,7 +323,7 @@ func _on_net_status(text: String) -> void:
 func _show_partner() -> void:
 	_lobby_partner.visible = Net.partner_id != 0
 	if _lobby_partner.visible:
-		_lobby_partner.dress(Net.partner_look, GameState.nightmare())
+		_lobby_partner.dress(Net.partner_look)
 
 
 func _on_partner() -> void:
@@ -359,10 +359,6 @@ func _add_button(parent: Control, text: String, cb: Callable) -> Button:
 func _update_difficulty() -> void:
 	_difficulty_btn.text = "Difficulty: %s" % GameState.DIFFICULTY_NAMES[GameState.difficulty]
 	var red := GameState.nightmare()
-	if _camper:
-		_camper.dress(Look.mine(), red)
-	if _lobby_me:
-		_lobby_me.dress(Look.mine(), red)
 	_difficulty_btn.add_theme_color_override("font_color", Color(0.95, 0.12, 0.1) if red else Color(0.9, 0.9, 0.9))
 	_difficulty_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.25, 0.2) if red else Color(1, 1, 1))
 	_difficulty_btn.tooltip_text = "Pitch black. Your flashlight is the only light, and it eats batteries.\nHe is faster, and a flare barely slows him." if red else ""
