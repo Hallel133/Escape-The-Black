@@ -1,6 +1,6 @@
-# Escape The Black — web version (v1.2)
+# Escape The Black — web version (v1.3)
 
-This branch holds only the exported web build of the game (Godot 4.4, single player).
+This branch holds only the exported web build of the game (Godot 4.4).
 The game's source is on the other branches.
 
 ## Hosting on Netlify
@@ -13,6 +13,9 @@ Every push to this branch redeploys the site. No special headers are needed (thr
 ## Playing locally
 Browsers block games opened straight from a file, so serve the folder:
 `python3 -m http.server`, then open http://localhost:8000.
+
+## Dressing room
+Your camper stands at the side of the menu: press **Dressing room** to design them. Your co-op partner sees your look.
 
 ## Co-op in the browser
 Menu → **Co-op (2 players)** → *Host a game* gives a 6-letter room code (like ABC-123).
