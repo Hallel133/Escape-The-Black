@@ -538,7 +538,7 @@ func _lose_day(fainted: bool, shared := false) -> void:
 	GameState.day += 1
 	if GameState.day > GameState.MAX_DAYS:
 		GameState.day = GameState.MAX_DAYS
-		await _game_over()
+		await _game_over(not fainted)
 		return
 
 	var activity := GameState.last_activity_pos if GameState.last_activity_pos != Vector3.ZERO else where
@@ -576,9 +576,11 @@ func _lose_day(fainted: bool, shared := false) -> void:
 	_busy = false
 
 
-## Out of days.
-func _game_over() -> void:
+## Out of days. If he caught you, the last thing you see is his face.
+func _game_over(caught: bool) -> void:
 	if play_endings:
+		if caught:
+			await play_ending("unmask")
 		await play_ending("gameover")
 	hud.show_end(false, "")
 

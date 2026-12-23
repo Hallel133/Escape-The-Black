@@ -6,6 +6,7 @@ Faces -Y in Blender (+Z in Godot). Animations: idle, walk, run, search,
 stunned (all looping) and attack.
 """
 import math
+import random
 
 import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
@@ -38,6 +39,7 @@ BONES = {
     "chest": ("chest", "neck", "spine"),
     "neck": ("neck", "head", "chest"),
     "head": ("head", "head_top", "neck"),
+    "mask": ("head", "head_top", "head"),
 }
 for s in ("L", "R"):
     BONES["upperarm." + s] = ("shoulder." + s, "elbow." + s, "chest")
@@ -371,7 +373,7 @@ def _seg_dist(p, a, b):
 
 def auto_weights(obj, bones=None, power=4.0, keep=2):
     """Distance-to-bone weights (smooth falloff between the nearest bones)."""
-    bones = bones or list(BONES)
+    bones = bones or [b for b in BONES if b != "mask"]
     segs = {b: (V(BONES[b][0]), V(BONES[b][1])) for b in bones}
     groups = {b: obj.vertex_groups.get(b) or obj.vertex_groups.new(name=b) for b in bones}
     for v in obj.data.vertices:
@@ -695,6 +697,92 @@ def hit_pose(t):
     return p
 
 
+def reach(arm, side, pose, target):
+    """Arm angles that bring the palm to `target` (random search, seeded)."""
+    rnd = random.Random(5)
+    target = Vector(target)
+
+    def miss(a):
+        p = {k: list(v) if isinstance(v, list) else v for k, v in pose.items()}
+        p["upperarm." + side] = [(X, a[0]), (Y, a[1]), (Z, a[2])]
+        p["forearm." + side] = [(X, a[3])]
+        apply_pose(arm, p)
+        bpy.context.view_layer.update()
+        return (arm.pose.bones["hand." + side].tail - target).length + 0.0004 * abs(a[1]) + 0.0004 * abs(a[2])
+    best = [-90, 0, 0, -60]
+    score, step = miss(best), 40.0
+    for i in range(700):
+        t = [b + rnd.gauss(0, step) for b in best]
+        t[3] = max(-140.0, min(-5.0, t[3]))
+        m = miss(t)
+        if m < score:
+            best, score = t, m
+        step = max(1.0, step * 0.994)
+    print("  reach %s: off by %.3f m, %s" % (side, score, [round(b) for b in best]))
+    return best
+
+
+# The unmasking: when he has hold of the mask, and when he starts pulling.
+GRIP, PULL = 0.34, 0.46
+_reach = {}
+
+
+def unmask_body(t):
+    """Crouched over you; his head tips to one side, then he shows his face."""
+    down = smooth(t / 0.2)
+    show = smooth((t - 0.7) / 0.25)
+    p = base_pose(16)
+    add(p, "spine", X, 20 * down)
+    add(p, "chest", X, 8 * down)
+    add(p, "neck", X, -16 * down)
+    add(p, "head", X, -12 * down - 4 * show)
+    add(p, "head", Y, 14 * show)
+    for side in ("L", "R"):
+        add(p, "thigh." + side, X, -78 * down)
+        add(p, "shin." + side, X, 104 * down)
+        add(p, "foot." + side, X, -26 * down)
+    p["hips_offset"] = (0, 0.12 * down, -0.07 - 0.38 * down)
+    return p
+
+
+def unmask_pose(arm, t):
+    if not _reach:
+        # Onto the side of the snout; then out to the side with it, and down.
+        p = unmask_body(GRIP)
+        apply_pose(arm, p)
+        bpy.context.view_layer.update()
+        head = arm.pose.bones["head"].matrix @ arm.data.bones["head"].matrix_local.inverted()
+        _reach["grip"] = reach(arm, "L", p, head @ (V("head") + Vector((0.12, -0.24, 0.0))))
+        p = unmask_body(PULL + 0.12)
+        _reach["off"] = reach(arm, "L", p, head @ (V("head") + Vector((0.34, -0.42, -0.10))))
+        _reach["away"] = reach(arm, "L", unmask_body(1.0), head @ (V("head") + Vector((0.52, -0.12, -0.72))))
+    keys = [(0.0, [0, 8, 0, -15]), (0.12, [0, 8, 0, -15]), (GRIP, _reach["grip"]), (PULL, _reach["grip"]),
+            (PULL + 0.13, _reach["off"]), (0.74, _reach["away"]), (1.0, _reach["away"])]
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        if t <= t1:
+            k = smooth((t - t0) / (t1 - t0))
+            arms = [lerp(x, y, k) for x, y in zip(a, b)]
+            break
+    p = unmask_body(t)
+    # Two tugs before it comes loose.
+    if GRIP < t < PULL:
+        add(p, "head", Z, 7 * math.sin((t - GRIP) / (PULL - GRIP) * 4 * math.pi))
+    p["upperarm.L"] = [(X, arms[0]), (Y, arms[1]), (Z, arms[2])]
+    p["forearm.L"] = [(X, arms[3])]
+    return p
+
+
+def mask_in_hand(arm, t):
+    """From PULL on the mask goes where the hand goes."""
+    pb = arm.pose.bones
+    bpy.context.view_layer.update()
+    if t <= PULL:
+        _reach["hold"] = pb["hand.L"].matrix.inverted() @ pb["mask"].matrix
+        return
+    pb["mask"].matrix = pb["hand.L"].matrix @ _reach["hold"]
+    bpy.context.view_layer.update()
+
+
 ANIMS = {
     "idle-loop": (idle_pose, 72, 24),
     "walk-loop": (lambda t: walk_pose(t), 24, 24),
@@ -710,6 +798,7 @@ ANIMS = {
     "crouch_enter": (crouch_pose, 24, 12),
     "get_up": (get_up_pose, 54, 27),
     "hit_react": (hit_pose, 15, 15),
+    "unmask": (None, 150, 75),
 }
 
 
@@ -722,7 +811,13 @@ def bake_actions(arm):
         for k in range(keys + 1):
             t = k / keys
             frame = 1 + t * frames
-            apply_pose(arm, fn(t % 1.0 if name.endswith("loop") else t))
+            if name == "unmask":
+                apply_pose(arm, unmask_pose(arm, t))
+                mask_in_hand(arm, t)
+                pb = arm.pose.bones["mask"]
+                pb.keyframe_insert("location", frame=frame)
+            else:
+                apply_pose(arm, fn(t % 1.0 if name.endswith("loop") else t))
             for pb in arm.pose.bones:
                 pb.keyframe_insert("rotation_quaternion", frame=frame)
             arm.pose.bones["hips"].keyframe_insert("location", frame=frame)
@@ -738,9 +833,18 @@ def build(coll):
     arm = make_armature(coll)
     body = body_mesh(coll)
     auto_weights(body)
+    # The mask comes off (once): it, the skull under it and the face that
+    # shows then (photo_head, see camper_parts) are separate meshes.
     head = head_parts(coll)
-    for p in head:
+    skull = [p for p in head if p.name.startswith("cm_skull")]
+    dreads = [p for p in head if p.name.startswith("cm_dread")]
+    mask = [p for p in head if p not in skull + dreads]
+    for p in skull + dreads:
         rigid_weights(p, "head")
+    for p in mask:
+        rigid_weights(p, "mask")
+    import camper_parts
+    face = camper_parts.photo_head(coll, "face", (0, -0.355, 1.60), 1.45, neck=False)
     cloth = clothing(coll)
     for p in cloth:
         auto_weights(p, ["hips", "thigh.L", "thigh.R", "spine", "chest", "neck", "upperarm.L", "upperarm.R", "forearm.L", "forearm.R", "shin.L", "shin.R"], keep=2)
@@ -751,9 +855,11 @@ def build(coll):
     for c, bone in claws(coll):
         rigid_weights(c, bone)
         nails.append(c)
-    mesh = join([body] + head + cloth + weapon + nails, "caveman")
-    mesh.parent = arm
-    mod = mesh.modifiers.new("Armature", "ARMATURE")
-    mod.object = arm
+    mesh = join([body] + dreads + cloth + weapon + nails, "caveman")
+    meshes = [mesh, join(mask, "mask"), join(skull, "skull"), face]
+    for m in meshes:
+        m.parent = arm
+        mod = m.modifiers.get("Armature") or m.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm
     bake_actions(arm)
-    return [arm, mesh]
+    return [arm] + meshes

@@ -19,11 +19,13 @@ extends Node3D
 ##   fate     - the leaf bursts into gold; on the beach a fishing boat comes
 ##              for you
 ##   doom     - he drags you away into the dark (cutscene)
+##   unmask   - caught on the last day: he crouches over you and takes off
+##              his mask
 ##   gameover - day five is over: his fire, his humming (cutscene)
 
 signal finished
 
-const ENDINGS := ["boat", "radio", "aliens", "raft", "beacon", "fate", "doom", "gameover"]
+const ENDINGS := ["boat", "radio", "aliens", "raft", "beacon", "fate", "doom", "unmask", "gameover"]
 ## The endings you ride out in first person.
 const RIDES := ["boat", "radio", "aliens", "raft", "beacon", "fate"]
 ## Seats (in each vehicle's own space): the helicopter's open doorway (you
@@ -46,6 +48,8 @@ var _follow: Node3D
 var _follow_offset := Transform3D.IDENTITY
 var _bob: Array = []  # [node, base_y, amount]
 var _clock := 0.0
+## Keys held from running for your life don't skip the first seconds.
+var _no_skip := 0.0
 ## The vehicle you ride in this ending (tests check you stay on it).
 var vehicle: Node3D
 var _chase_node: Node3D
@@ -92,6 +96,8 @@ func play(ending: String) -> void:
 			await _fate()
 		"doom":
 			await _doom()
+		"unmask":
+			await _unmask()
 		_:
 			await _gameover()
 	_finish()
@@ -104,7 +110,7 @@ func skip() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _done:
+	if _done or _clock < _no_skip:
 		return
 	var pressed: bool = (event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch) and event.is_pressed()
 	if pressed and not (event is InputEventKey and event.echo):
@@ -443,6 +449,54 @@ func _doom() -> void:
 		Sfx.play("step", -6.0, 0.7)
 		await _wait(0.9)
 	await hud.fade(1.0, 1.2)
+
+
+func _unmask() -> void:
+	_no_skip = 2.5
+	# You are on your back; he is over you, where he caught you.
+	var away := caveman.global_position - player.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.1 else -player.global_basis.z
+	var here := player.global_position
+	caveman.global_position = here + away * 1.05
+	caveman.rotation.y = atan2(-away.x, -away.z)
+	caveman.hold_position(60.0)
+	caveman.act("idle")
+	var eye := here + Vector3(0, 0.55, 0) - away * 0.45
+	cam.near = 0.03
+	cam.fov = 52.0
+	cam.global_position = eye
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.78, 0.55)
+	light.omni_range = 5.0
+	light.light_energy = 0.7
+	add_child(light)
+	light.global_position = eye + Vector3(0, 0.55, 0) + away.cross(Vector3.UP) * 0.5
+	Sfx.play("monster_breath", -2.0, 0.8)
+	var length := caveman.act_once("unmask")
+	var t := 0.0
+	var shown := false
+	while not skipped and t < length + 2.6:
+		# Your head rolls a little as you fight to stay awake.
+		cam.look_at(caveman.head_position() + Vector3(0, 0.02, 0), Vector3.UP)
+		cam.rotate_object_local(Vector3.FORWARD, 0.10 + 0.03 * sin(t * 1.3))
+		if not shown and t > length * 0.47:
+			# The mask comes loose.
+			shown = true
+			caveman.show_face()
+			Sfx.play("stinger", -2.0, 0.8)
+			hud.shock(0.6, 0.5)
+		if t > length * 0.75:
+			cam.fov = lerpf(cam.fov, 34.0, 1.0 - exp(-get_process_delta_time() * 1.2))
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	Sfx.play("caught", -2.0)
+	await hud.fade(1.0, 0.15)
+	caveman.show_face()
+	caveman.drop_mask()
+	light.queue_free()
+	cam.near = 0.05
+	cam.fov = 60.0
 
 
 func _gameover() -> void:

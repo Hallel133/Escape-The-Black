@@ -855,6 +855,13 @@ func act(name: String, speed := 1.0) -> void:
 	_play(name, speed)
 
 
+## Plays an animation once and holds its last frame; returns its length.
+func act_once(name: String) -> float:
+	act(name)
+	_look.influence = 0.0
+	return anim.get_animation(name).length
+
+
 ## Heavy footfalls, grunts while he runs at you, sniffing while he searches.
 func _sounds(delta: float) -> void:
 	var moving := Vector2(velocity.x, velocity.z).length()
@@ -891,6 +898,30 @@ func play_grab() -> void:
 		_lock_anim("grab", 1.4)
 	else:
 		play_attack()
+
+
+## What is under the mask: the photo face if this copy of the game has it
+## (CamperModel.photo), or no face at all. The mask itself is still there
+## until the "unmask" animation pulls it off.
+func show_face() -> void:
+	var look := Look.HOST.duplicate()
+	look["skin"] = Look.count("skin") - 1
+	var face := model.find_child("face", true, false) as MeshInstance3D
+	for i in face.mesh.get_surface_count():
+		var slot := face.mesh.surface_get_material(i).resource_name.get_slice(".", 0)
+		face.set_surface_override_material(i, CamperModel.paint(slot, look, CamperModel.photo()))
+	face.visible = true
+	(model.find_child("skull", true, false) as Node3D).visible = false
+
+
+## The mask is off for good.
+func drop_mask() -> void:
+	(model.find_child("mask", true, false) as Node3D).visible = false
+
+
+## Where his head is now (the camera looks here).
+func head_position() -> Vector3:
+	return skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("head")) * Vector3(0, 0.12, 0)
 
 
 ## His eyes blaze for a moment (the jumpscare).

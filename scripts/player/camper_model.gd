@@ -67,7 +67,7 @@ static func dress(model: Node3D, look: Dictionary, nightmare := false) -> void:
 			mi.mesh = _bent(mi.get_meta("src"), part, look)
 		for i in mi.mesh.get_surface_count():
 			var slot := (mi.get_meta("src") as Mesh).surface_get_material(i).resource_name.get_slice(".", 0)
-			mi.set_surface_override_material(i, _paint(slot, look, face_photo))
+			mi.set_surface_override_material(i, paint(slot, look, face_photo))
 
 
 static func option(look: Dictionary, key: String) -> String:
@@ -193,7 +193,7 @@ static func _flat_normals(v: PackedVector3Array, idx: PackedInt32Array) -> Packe
 
 # --- colours --------------------------------------------------------------------------
 
-static func _paint(slot: String, look: Dictionary, face_photo: Texture2D) -> Material:
+static func paint(slot: String, look: Dictionary, face_photo: Texture2D) -> Material:
 	var skin := Look.color(look, "skin")
 	var hair := Look.color(look, "hair_color")
 	if face_photo:

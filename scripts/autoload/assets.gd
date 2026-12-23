@@ -380,6 +380,9 @@ func instance(name: String) -> Node3D:
 		return null
 	var root := ps.instantiate() as Node3D
 	_apply_lib(root)
+	if name == "caveman":
+		# What is under his mask stays hidden (Caveman.show_face).
+		(root.find_child("face", true, false) as Node3D).visible = false
 	return root
 
 

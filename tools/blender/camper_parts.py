@@ -774,11 +774,11 @@ def glasses(coll):
 
 # --- the photo head (NIGHTMARE) ---------------------------------------------------------------
 
-def photo_head(coll):
+def photo_head(coll, name="photo_head", at=None, scale=1.0, neck=True):
     """A crude, few-sided head with a photo pasted flat on the front, the
     way old games did it, under a block of curls. The photo is
     assets/textures/photo_face.png (the head stays plain without it)."""
-    p = Part("photo_head", HEAD_AT, "head")
+    p = Part(name, at or HEAD_AT, "head")
     rows = [  # z, half width, front y (middle), front y (sides), back y
         (-.002, .030, -.070, -.060, .050), (.030, .056, -.097, -.058, .075), (.075, .074, -.108, -.055, .098),
         (.120, .080, -.106, -.054, .108), (.170, .079, -.104, -.052, .108), (.212, .062, -.078, -.040, .088)]
@@ -800,8 +800,9 @@ def photo_head(coll):
             p.face(f, "c_photo" if photo else "c_hair", (0, 0, p.v[a[i]].z + .01), [uv(k) for k in f] if photo else None)
     p.face(grid[0], "c_photo", (0, 0, .1), [(.5, .06)] * 8)
     p.face(grid[-1], "c_hair", (0, 0, .1))
-    p.loft([(ring((0, .012, -.115), .058, .058, 6), {"chest": .5, "neck": .5}), (ring((0, .008, .020), .050, .050, 6), {"neck": .4, "head": .6})],
-           "c_skin", cap=(False, False))
+    if neck:
+        p.loft([(ring((0, .012, -.115), .058, .058, 6), {"chest": .5, "neck": .5}), (ring((0, .008, .020), .050, .050, 6), {"neck": .4, "head": .6})],
+               "c_skin", cap=(False, False))
     for s in (1, -1):
         p.box((s * .084, .012, .098), (.014, .030, .048), "c_skin")
     rnd = random.Random(21)
@@ -809,6 +810,8 @@ def photo_head(coll):
                                       (0, .020, .262, .058), (.050, .040, .245, .050), (-.050, .040, .245, .050), (.076, .058, .170, .046), (-.076, .058, .170, .046),
                                       (0, .092, .205, .058), (.040, .104, .150, .046), (-.040, .104, .150, .046)]):
         p.blob((x, y, z), r, "c_hair", segs=6, rows=4, jitter=.13, seed=i)
+    if scale != 1.0:
+        p.v = [v * scale for v in p.v]
     return p.build(coll)
 
 
