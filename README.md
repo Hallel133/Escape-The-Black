@@ -220,6 +220,8 @@ Install the export templates once: *Editor → Manage Export Templates → Downl
   The web and Android presets leave out the scanned assets (`assets/pbr`, `assets/models/scan`) to keep
   the download small (~100 MB); the game falls back to its own generated textures and models there.
 * **Windows / Linux**: use the `Windows` / `Linux` presets.
+* **macOS**: use the `macOS` preset (a zip for Intel and Apple Silicon, signed ad hoc, not notarized: the first time,
+  open it, then *System Settings → Privacy & Security → Open Anyway*).
 * **Android**: needs the Android SDK and a debug keystore set up in *Editor Settings → Export → Android*. Then use the `Android` preset.
 * **iOS**: needs a Mac with Xcode. Add an iOS preset in the editor.
 
@@ -271,7 +273,7 @@ godot --path . res://tests/coop_shots.tscn -- client /tmp/coop <port>          #
 
 ```
 project.godot                 engine config (Forward+ on PC, Compatibility on web/phones, autoloads, nav cell size)
-export_presets.cfg            Web / Windows / Linux / Android
+export_presets.cfg            Web / Windows / Linux / Android / macOS
 scenes/menu.tscn, main.tscn   tiny scenes; all content is built in code
 scripts/autoload/
   game_state.gd               day, difficulty, escape routes (ROUTES) and progress, health, hunger, input map
