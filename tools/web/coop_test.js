@@ -18,7 +18,11 @@ const { chromium } = require('playwright');
   const host = await open('host');
   await host.waitForTimeout(15000);
   const join = await open('join');
-  await join.waitForTimeout(280000);
+  // Until both see each other and the joiner sees the caveman (slow machines: up to 280 s).
+  const seen = (r, what) => logs[r].some(l => l.includes(what));
+  for (let i = 0; i < 280 && !(seen('host', 'partner pose') && seen('join', 'partner pose') && seen('join', 'caveman snapshot')); i++)
+    await join.waitForTimeout(1000);
+  await join.waitForTimeout(3000);
   await host.screenshot({ path: out + '/web_host.png' });
   await join.screenshot({ path: out + '/web_join.png' });
   // The host walks forward for a while; the joiner should see it move.
