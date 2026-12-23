@@ -1,4 +1,4 @@
-# Escape The Black — web version (v1.3)
+# Escape The Black — web version (v1.4)
 
 This branch holds only the exported web build of the game (Godot 4.4).
 The game's source is on the other branches.
@@ -13,6 +13,9 @@ Every push to this branch redeploys the site. No special headers are needed (thr
 ## Playing locally
 Browsers block games opened straight from a file, so serve the folder:
 `python3 -m http.server`, then open http://localhost:8000.
+
+## The sewer (Easy and Normal)
+A map fills in as you walk and `1` takes out the chalk: hold the left mouse button (or drag a finger) to draw on the walls; `M` opens the map.
 
 ## Dressing room
 Your camper stands at the side of the menu: press **Dressing room** to design them. Your co-op partner sees your look.
