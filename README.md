@@ -1,4 +1,4 @@
-# Escape The Black — web version (v1.4.1)
+# Escape The Black — web version (v1.5)
 
 This branch holds only the exported web build of the game (Godot 4.4).
 The game's source is on the other branches.
@@ -18,12 +18,12 @@ Browsers block games opened straight from a file, so serve the folder:
 A map fills in as you walk and `1` takes out the chalk: hold the left mouse button (or drag a finger) to draw on the walls; `M` opens the map.
 
 ## Dressing room
-Your camper stands at the side of the menu: press **Dressing room** to design them. Your co-op partner sees your look.
+Your camper stands at the side of the menu: press **Dressing room** to design them. The others in co-op see your look.
 
 ## Co-op in the browser
-Menu → **Co-op (2 players)** → *Host a game* gives a 6-letter room code (like ABC-123).
-Your partner opens the same site in their own browser, goes to Co-op and types the code (any way: ABC-123, abc123...) and presses Enter or Join. The host then presses Start.
-The two browsers meet through free public introduction servers (PeerJS and ntfy.sh, both at once)
+Menu → **Co-op (2-4 players)** → *Host a game* gives a 6-letter room code (like ABC-123).
+The others open the same site in their own browser, go to Co-op and type the code (any way: ABC-123, abc123...) and press Enter or Join. The host then presses Start.
+The browsers meet through free public introduction servers (PeerJS and ntfy.sh, both at once)
 and then play directly (WebRTC). A browser can't play with the PC version. Some strict networks (school/office) may block
 the direct link.
 
