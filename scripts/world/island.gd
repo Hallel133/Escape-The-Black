@@ -1135,6 +1135,18 @@ func _build_traps() -> void:
 		var perp := Vector2(-dir.y, dir.x)
 		p += perp * _rng.randf_range(-2.5, 2.5)
 		add_trap(Vector3(p.x, height_at(p.x, p.y), p.y), "cans" if i % 2 == 0 else "twigs", perp)
+	# Three or four players: more of them, on the ways between the places
+	# (their own dice: the island itself is the same for any party).
+	var dice := RandomNumberGenerator.new()
+	dice.seed = GameState.run_seed + 404
+	for i in GameState.crowd() * 4:
+		var from: Vector2 = targets[dice.randi_range(0, targets.size() - 1)]
+		var to: Vector2 = targets[dice.randi_range(0, targets.size() - 1)]
+		var p := from.lerp(to, dice.randf_range(0.3, 0.7))
+		if from.distance_to(to) < 15.0 or p.distance_to(HUT) < 8.0:
+			continue
+		var dir := (to - from).normalized()
+		add_trap(Vector3(p.x, height_at(p.x, p.y), p.y), "cans" if i % 2 == 0 else "twigs", Vector2(-dir.y, dir.x))
 
 
 func add_trap(pos: Vector3, kind: String, across := Vector2.RIGHT, net_id := "") -> NoiseTrap:
@@ -1290,6 +1302,11 @@ func count_items(id: String) -> int:
 const FOOD_PER_DAY := {"banana": 8, "coconut": 7, "berries": 9}
 
 
+## Co-op: more mouths, more food (a quarter more per extra player).
+static func food_today(kind: String) -> int:
+	return roundi(FOOD_PER_DAY[kind] * (1.0 + 0.25 * (GameState.party() - 1)))
+
+
 ## Grows a fresh batch of food (every new day; what you didn't eat rots).
 func spawn_food(day_seed: int) -> void:
 	_det_spawn = true
@@ -1312,7 +1329,7 @@ func _spawn_food(day_seed: int) -> void:
 			spots[j] = tmp
 		var placed := 0
 		for base: Vector3 in spots:
-			if placed >= FOOD_PER_DAY[kind]:
+			if placed >= food_today(kind):
 				break
 			var a := rng.randf() * TAU
 			var r := rng.randf_range(0.7, 1.1)
@@ -1348,7 +1365,7 @@ func _spawn_cells(day_seed: int) -> void:
 		spots.append_array(forest.food_spots[kind])
 	var placed := 0
 	var tries := 0
-	while placed < CELLS_PER_DAY and tries < 60 and not spots.is_empty():
+	while placed < CELLS_PER_DAY + GameState.party() - 1 and tries < 60 and not spots.is_empty():
 		tries += 1
 		var base: Vector3 = spots[rng.randi_range(0, spots.size() - 1)]
 		var a := rng.randf() * TAU

@@ -400,6 +400,7 @@ func _run() -> void:
 	main._busy = false
 	main.hud.ended = false
 	player.input_locked = false
+	player.helpless = false  # (that was the end of a run; this one goes on)
 	GameState.day = 2
 	GameState.set_health(GameState.MAX_HEALTH)
 	GameState.set_hunger(GameState.MAX_HUNGER)

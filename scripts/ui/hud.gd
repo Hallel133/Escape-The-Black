@@ -307,6 +307,10 @@ func _exit_tree() -> void:
 func setup(p: Player, h: Caveman) -> void:
 	player = p
 	caveman = h
+	rescue = RescueMarker.new()
+	rescue.player = p
+	_root.add_child(rescue)
+	_root.move_child(rescue, 0)
 	player.held_changed.connect(func(_id): _refresh_held())
 	player.pocket_changed.connect(func(_id): _refresh_held())
 	_refresh_journal()
@@ -409,9 +413,19 @@ func _build_end() -> void:
 # --- public ----------------------------------------------------------------
 
 func fade(to_alpha: float, duration: float) -> Signal:
+	# The newest fade wins; an older one just runs out (someone may be
+	# waiting for it).
+	_fade_id += 1
+	var id := _fade_id
+	var from := _fade.color.a
 	var tw := create_tween()
-	tw.tween_property(_fade, "color:a", to_alpha, duration)
+	tw.tween_method(func(k: float):
+		if id == _fade_id:
+			_fade.color.a = lerpf(from, to_alpha, k), 0.0, 1.0, duration)
 	return tw.finished
+
+
+var _fade_id := 0
 
 
 ## Big centred title with a line of text. `logo` shows the game's title
@@ -513,8 +527,13 @@ func set_banner(text: String) -> void:
 	_banner.visible = text != ""
 
 
+## Co-op: the mark that leads to whoever is down (EASY and NORMAL).
+var rescue: RescueMarker
+
+
 ## Co-op game: the pause menu shows the join codes and doesn't stop time.
 func setup_coop() -> void:
+	rescue.island = get_tree().get_first_node_in_group("island") as Island
 	_pause_title.text = "MENU  (the game goes on)"
 	_coop_box.visible = true
 	_refresh_coop()
@@ -534,11 +553,12 @@ func _refresh_coop() -> void:
 			lines.append(Net.upnp_status)
 	else:
 		lines.append("Connected to the host (code %s)" % Net.lan_code)
-	if Net.partner_id != 0:
-		var ms := Net.ping()
-		lines.append("Partner connected%s" % ("  -  ping %d ms" % ms if ms >= 0 else ""))
-	else:
-		lines.append("Waiting for a partner to join...")
+	for id: int in Net.peers:
+		var ms := Net.ping(id)
+		var who := "Partner" if Net.party <= 2 else Net.name_of(id, true) + (" (host)" if id == 1 else "")
+		lines.append("%s connected%s" % [who, "  -  ping %d ms" % ms if ms >= 0 else ""])
+	if Net.peers.is_empty():
+		lines.append("The others have left. You're on your own.")
 	_coop_info.text = "\n".join(lines)
 
 
@@ -592,7 +612,7 @@ func set_paused(p: bool) -> void:
 		return
 	paused = p
 	if Net.in_game:
-		# Co-op: the game goes on (your partner is still out there): the
+		# Co-op: the game goes on (the others are still out there): the
 		# menu just takes your hands off the controls.
 		player.menu_open = p
 		_refresh_coop()

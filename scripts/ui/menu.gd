@@ -22,10 +22,12 @@ Somewhere in the jungle stands a glowing tree. You may pluck ONE leaf - and live
 The crowbar opens more than doors. Something runs under the island... and somewhere beyond it, another island.
 EASY and NORMAL: down there a map fills in as you walk, and you have chalk - draw on the walls and floor, it shows on the map too.
 
-CO-OP: one player hosts (Co-op on the menu); the join code is in the lobby and the pause menu.
-Two PCs, or two browsers (the web version) - not one of each.
-If he catches one of you, the other has 30 seconds to help them up.
-Dressing room (on the menu): make your own camper - your partner sees it.
+CO-OP, two to four players: one hosts (Co-op on the menu), the others join with the code. The room closes at Start.
+All on PCs, or all in browsers (the web version) - not a mix.
+If he catches one of you, the others have 30 seconds to help them up. All down, or too late: everyone loses the day.
+EASY and NORMAL: a mark leads you to whoever is down, until you are 10 m away. From there you search.
+The more of you, the quicker he is and the better he hears - and the more traps, but also food, on the island.
+Dressing room (on the menu): make your own camper, a man or a woman - the others see it.
 
 PC: WASD move, mouse look, Space jump, E / click use, G drop, Tab swap, F flashlight, Ctrl crouch, Shift run, Esc pause.
 In the sewer: 1 takes the chalk out (hold the left mouse button to draw), M opens the map.
@@ -47,11 +49,13 @@ var _code_edit: LineEdit
 var _start_btn: Button
 var _host_btn: Button
 var _join_btn: Button
-## Your camper: on the menu, and with your partner in the lobby.
+## Your camper: on the menu, and with the others in the lobby.
 var _camper: CamperView
 var _dressing: DressingRoom
 var _lobby_me: CamperView
-var _lobby_partner: CamperView
+## The others: peer id -> the box with their camper and name.
+var _lobby_others := {}
+var _lobby_sides: Array[HBoxContainer] = []
 
 
 func _ready() -> void:
@@ -107,7 +111,7 @@ func _ready() -> void:
 
 	_add_button(box, "Play", _on_play)
 	if Net.supported():
-		_add_button(box, "Co-op (2 players)", func(): _lobby.visible = true)
+		_add_button(box, "Co-op (2-4 players)", func(): _lobby.visible = true)
 	_difficulty_btn = _add_button(box, "", _on_difficulty)
 	_add_button(box, "How to Play", func(): _help_panel.visible = true)
 	if not (OS.has_feature("web") or OS.has_feature("mobile")):
@@ -203,7 +207,7 @@ func _build_camper() -> void:
 
 
 ## Co-op: one player hosts (their computer is the server; the code to join
-## appears here and in the pause menu), the other types the code in.
+## appears here and in the pause menu), the others type the code in.
 func _build_lobby() -> void:
 	_lobby = ColorRect.new()
 	(_lobby as ColorRect).color = Color(0.02, 0.02, 0.03, 1.0)
@@ -217,31 +221,31 @@ func _build_lobby() -> void:
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 14)
 	_lobby.add_child(col)
-	# Both of you, either side of the room code.
-	for mine: bool in [true, false]:
-		var v := CamperView.new(Look.mine() if mine else Look.GUEST)
-		v.anchor_left = 0.0 if mine else 1.0
-		v.anchor_right = v.anchor_left
-		v.anchor_bottom = 1.0
-		v.offset_left = 20 if mine else -280
-		v.offset_right = 280 if mine else -20
-		v.offset_top = 230
-		v.offset_bottom = -20
-		_lobby.add_child(v)
-		if mine:
-			_lobby_me = v
-		else:
-			v.visible = false
-			_lobby_partner = v
+	# All of you, either side of the room code: you (and the fourth) on the
+	# left, the second and third on the right.
+	for left: bool in [true, false]:
+		var side := HBoxContainer.new()
+		side.anchor_left = 0.0 if left else 1.0
+		side.anchor_right = side.anchor_left
+		side.anchor_bottom = 1.0
+		side.offset_left = 12 if left else -292
+		side.offset_right = 292 if left else -12
+		side.offset_top = 230
+		side.offset_bottom = -16
+		side.add_theme_constant_override("separation", 0)
+		side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_lobby.add_child(side)
+		_lobby_sides.append(side)
+	_lobby_me = _lobby_camper(_lobby_sides[0], Look.mine(), "You").get_child(0)
 	var title := Label.new()
-	title.text = "CO-OP  -  two survivors, one island"
+	title.text = "CO-OP  -  up to four survivors, one island"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 34)
 	title.add_theme_color_override("font_color", Color(0.85, 0.15, 0.1))
 	col.add_child(title)
 	var how := Label.new()
-	how.text = ("Host: open a room and give your friend the code (they play in their own browser).\n" if Net.web() else "Host: your computer runs the game; give your friend the code.\n") \
-		+ "Join: type the code your friend sees. If he catches one of you, the other has 30 seconds to help you up."
+	how.text = ("Host: open a room and give your friends the code (they play in their own browsers).\n" if Net.web() else "Host: your computer runs the game; give your friends the code.\n") \
+		+ "Join: type the code the host sees. If he catches one of you, the others have 30 seconds to help you up."
 	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	how.add_theme_font_size_override("font_size", 16)
 	how.modulate = Color(0.7, 0.7, 0.7)
@@ -292,7 +296,7 @@ func _build_lobby() -> void:
 	Net.status_changed.connect(_on_net_status)
 	Net.partner_joined.connect(_on_partner)
 	Net.partner_left.connect(_on_partner)
-	Net.partner_look_changed.connect(_show_partner)
+	Net.partner_look_changed.connect(_show_others)
 	Net.join_failed.connect(func(why: String):
 		_lobby_status.text = why
 		_lobby_codes.text = ""
@@ -314,7 +318,7 @@ func _on_host() -> void:
 	_same_island.visible = not last.is_empty() and int(last["difficulty"]) == GameState.difficulty
 	_same_island.button_pressed = true
 	if not Net.web():
-		_lobby_status.text = "Room open (%s). Waiting for your partner..." % GameState.DIFFICULTY_NAMES[GameState.difficulty]
+		_lobby_status.text = "Room open (%s). Waiting for the others..." % GameState.DIFFICULTY_NAMES[GameState.difficulty]
 	_show_codes()
 
 
@@ -344,22 +348,53 @@ func _on_net_status(text: String) -> void:
 	_lobby_status.text = text
 
 
-func _show_partner() -> void:
-	_lobby_partner.visible = Net.partner_id != 0
-	if _lobby_partner.visible:
-		_lobby_partner.dress(Net.partner_look)
+## A camper with a name under them, in the lobby.
+func _lobby_camper(side: HBoxContainer, look: Dictionary, title: String) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := CamperView.new(look)
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(v)
+	var l := Label.new()
+	l.text = title
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 17)
+	l.modulate = Color(0.75, 0.75, 0.75)
+	box.add_child(l)
+	side.add_child(box)
+	return box
+
+
+## Everyone who is in the room, in what they wear.
+func _show_others() -> void:
+	for id: int in _lobby_others.keys():
+		if not Net.peers.has(id):
+			_lobby_others[id].queue_free()
+			_lobby_others[id].get_parent().remove_child(_lobby_others[id])
+			_lobby_others.erase(id)
+	var k := 0
+	for id: int in Net.peers:
+		var side := _lobby_sides[0 if k == 2 else 1]
+		var title := "Host" if id == 1 else "Player %d" % (Net.slot_of(id) + 1)
+		if not _lobby_others.has(id):
+			_lobby_others[id] = _lobby_camper(side, Net.peers[id].look, title)
+		elif _lobby_others[id].get_parent() != side:
+			_lobby_others[id].reparent(side, false)
+		_lobby_others[id].get_child(0).dress(Net.peers[id].look)
+		_lobby_others[id].get_child(1).text = title
+		k += 1
 
 
 func _on_partner() -> void:
-	_show_partner()
+	_show_others()
+	_start_btn.disabled = Net.peers.is_empty()
 	if Net.is_host:
-		_start_btn.disabled = Net.partner_id == 0
-		_lobby_status.text = "Your partner is here. Press Start." if Net.partner_id != 0 else "Your partner left. Waiting..."
+		_lobby_status.text = Net.room_text()
 
 
 func _on_lobby_back() -> void:
 	Net.leave()
-	_lobby_partner.visible = false
+	_show_others()
 	_lobby.visible = false
 	_host_btn.disabled = false
 	_join_btn.disabled = false

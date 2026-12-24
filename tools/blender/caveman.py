@@ -6,7 +6,6 @@ Faces -Y in Blender (+Z in Godot). Animations: idle, walk, run, search,
 stunned (all looping) and attack.
 """
 import math
-import random
 
 import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
@@ -697,34 +696,54 @@ def hit_pose(t):
     return p
 
 
-def reach(arm, side, pose, target):
-    """Arm angles that bring the palm to `target` (random search, seeded)."""
-    rnd = random.Random(5)
-    target = Vector(target)
+def frame(along, palm):
+    """A rotation from two directions: along the hand, and out of its palm."""
+    a = Vector(along).normalized()
+    n = Vector(palm)
+    n = (n - a * n.dot(a)).normalized()
+    return Matrix((a, n, a.cross(n))).transposed()
 
-    def miss(a):
-        p = {k: list(v) if isinstance(v, list) else v for k, v in pose.items()}
-        p["upperarm." + side] = [(X, a[0]), (Y, a[1]), (Z, a[2])]
-        p["forearm." + side] = [(X, a[3])]
-        apply_pose(arm, p)
-        bpy.context.view_layer.update()
-        return (arm.pose.bones["hand." + side].tail - target).length + 0.0004 * abs(a[1]) + 0.0004 * abs(a[2])
-    best = [-90, 0, 0, -60]
-    score, step = miss(best), 40.0
-    for i in range(700):
-        t = [b + rnd.gauss(0, step) for b in best]
-        t[3] = max(-140.0, min(-5.0, t[3]))
-        m = miss(t)
-        if m < score:
-            best, score = t, m
-        step = max(1.0, step * 0.994)
-    print("  reach %s: off by %.3f m, %s" % (side, score, [round(b) for b in best]))
-    return best
+
+def arm_to(arm, side, wrist, pole, hand_rot):
+    """Puts the arm on `wrist` (armature space): the elbow bends towards
+    `pole`, the hand turns by `hand_rot` (from its rest pose). The forearm
+    takes half of the hand's twist, as a real one does."""
+    pb = arm.pose.bones
+    update = bpy.context.view_layer.update
+    up, fore, hand = pb["upperarm." + side], pb["forearm." + side], pb["hand." + side]
+    update()
+    s = up.head.copy()
+    a, b = up.bone.length, fore.bone.length
+    d = Vector(wrist) - s
+    dist = max(abs(a - b) + 0.02, min(a + b - 0.005, d.length))
+    d.normalize()
+    side_dir = Vector(pole) - d * Vector(pole).dot(d)
+    side_dir.normalize()
+    cos_a = (a * a + dist * dist - b * b) / (2 * a * dist)
+    elbow = s + d * a * cos_a + side_dir * a * math.sqrt(max(0.0, 1 - cos_a * cos_a))
+
+    def rest_dir(p):
+        return (p.bone.tail_local - p.bone.head_local).normalized()
+
+    def put(p, rot):
+        m = (rot @ p.bone.matrix_local.to_3x3()).to_4x4()
+        m.translation = p.head
+        p.matrix = m
+        update()
+    r_up = rest_dir(up).rotation_difference(elbow - s).to_matrix()
+    put(up, r_up)
+    to = (s + d * dist - elbow).normalized()
+    r_fore = (r_up @ rest_dir(fore)).rotation_difference(to).to_matrix() @ r_up
+    q = (hand_rot @ r_fore.inverted()).to_quaternion()
+    twist = 2 * math.atan2(Vector((q.x, q.y, q.z)).dot(to), q.w)
+    twist = (twist + math.pi) % (2 * math.pi) - math.pi
+    put(fore, Matrix.Rotation(twist * 0.5, 3, to) @ r_fore)
+    put(hand, hand_rot)
 
 
 # The unmasking: when he has hold of the mask, and when he starts pulling.
 GRIP, PULL = 0.34, 0.46
-_reach = {}
+_hold = {}
 
 
 def unmask_body(t):
@@ -746,40 +765,45 @@ def unmask_body(t):
 
 
 def unmask_pose(arm, t):
-    if not _reach:
-        # Onto the side of the snout; then out to the side with it, and down.
-        p = unmask_body(GRIP)
-        apply_pose(arm, p)
-        bpy.context.view_layer.update()
-        head = arm.pose.bones["head"].matrix @ arm.data.bones["head"].matrix_local.inverted()
-        _reach["grip"] = reach(arm, "L", p, head @ (V("head") + Vector((0.12, -0.24, 0.0))))
-        p = unmask_body(PULL + 0.12)
-        _reach["off"] = reach(arm, "L", p, head @ (V("head") + Vector((0.34, -0.42, -0.10))))
-        _reach["away"] = reach(arm, "L", unmask_body(1.0), head @ (V("head") + Vector((0.52, -0.12, -0.72))))
-    keys = [(0.0, [0, 8, 0, -15]), (0.12, [0, 8, 0, -15]), (GRIP, _reach["grip"]), (PULL, _reach["grip"]),
-            (PULL + 0.13, _reach["off"]), (0.74, _reach["away"]), (1.0, _reach["away"])]
+    """His left hand comes up from below, takes the mask by the edge of its
+    jaw (elbow down and out), tugs twice, draws it forward off his face and
+    down to his side, and holds it there."""
+    p = unmask_body(t)
+    if GRIP < t < PULL:
+        add(p, "head", Z, 7 * math.sin((t - GRIP) / (PULL - GRIP) * 4 * math.pi))
+    p["upperarm.L"] = [(Y, 8)]
+    p["forearm.L"] = [(X, -15)]
+    apply_pose(arm, p)
+    bpy.context.view_layer.update()
+    pb = arm.pose.bones
+    hand = pb["hand.L"]
+    rest = frame(hand.bone.tail_local - hand.bone.head_local, (-1, 0, 0))
+    hang = (hand.head.copy(), (hand.matrix @ hand.bone.matrix_local.inverted()).to_3x3())
+    head = pb["head"].matrix @ pb["head"].bone.matrix_local.inverted()
+    turn = head.to_3x3()
+
+    def key(wrist, along, palm):
+        """Wrist, fingers and palm as if his head were at rest."""
+        return (head @ (V("head") + Vector(wrist)), turn @ (frame(along, palm) @ rest.inverted()))
+    near = key((0.30, -0.30, -0.30), (-0.45, 0.10, 0.90), (-0.9, 0.2, -0.3))
+    grip = key((0.185, -0.20, -0.215), (-0.42, 0.08, 0.90), (-0.85, 0.30, -0.35))
+    off = key((0.21, -0.45, -0.26), (-0.42, 0.02, 0.90), (-0.85, 0.30, -0.35))
+    out = key((0.47, -0.44, -0.42), (-0.25, -0.10, 0.95), (-0.9, 0.25, -0.25))
+    away = key((0.56, -0.28, -0.56), (-0.10, -0.25, 0.95), (-0.9, 0.35, -0.10))
+    keys = [(0.0, hang), (0.10, hang), (0.25, near), (GRIP, grip), (PULL, grip), (PULL + 0.10, off), (0.70, out), (0.84, away), (1.0, away)]
     for (t0, a), (t1, b) in zip(keys, keys[1:]):
         if t <= t1:
             k = smooth((t - t0) / (t1 - t0))
-            arms = [lerp(x, y, k) for x, y in zip(a, b)]
+            wrist = a[0].lerp(b[0], k)
+            rot = a[1].to_quaternion().slerp(b[1].to_quaternion(), k).to_matrix()
             break
-    p = unmask_body(t)
-    # Two tugs before it comes loose.
-    if GRIP < t < PULL:
-        add(p, "head", Z, 7 * math.sin((t - GRIP) / (PULL - GRIP) * 4 * math.pi))
-    p["upperarm.L"] = [(X, arms[0]), (Y, arms[1]), (Z, arms[2])]
-    p["forearm.L"] = [(X, arms[3])]
-    return p
-
-
-def mask_in_hand(arm, t):
-    """From PULL on the mask goes where the hand goes."""
-    pb = arm.pose.bones
-    bpy.context.view_layer.update()
+    if t > 0.10:
+        arm_to(arm, "L", wrist, (0.75, 0.15, -0.65), rot)
+    # From PULL on the mask goes where the hand goes.
     if t <= PULL:
-        _reach["hold"] = pb["hand.L"].matrix.inverted() @ pb["mask"].matrix
+        _hold["mask"] = hand.matrix.inverted() @ pb["mask"].matrix
         return
-    pb["mask"].matrix = pb["hand.L"].matrix @ _reach["hold"]
+    pb["mask"].matrix = hand.matrix @ _hold["mask"]
     bpy.context.view_layer.update()
 
 
@@ -808,12 +832,17 @@ def bake_actions(arm):
         act = bpy.data.actions.new(name)
         act.use_fake_user = True
         arm.animation_data.action = act
+        turned = {}
         for k in range(keys + 1):
             t = k / keys
             frame = 1 + t * frames
             if name == "unmask":
-                apply_pose(arm, unmask_pose(arm, t))
-                mask_in_hand(arm, t)
+                unmask_pose(arm, t)
+                # (The short way round from key to key.)
+                for b in arm.pose.bones:
+                    if k and b.rotation_quaternion.dot(turned[b.name]) < 0:
+                        b.rotation_quaternion = -b.rotation_quaternion
+                    turned[b.name] = b.rotation_quaternion.copy()
                 pb = arm.pose.bones["mask"]
                 pb.keyframe_insert("location", frame=frame)
             else:

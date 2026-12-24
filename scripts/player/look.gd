@@ -2,13 +2,16 @@ class_name Look
 extends RefCounted
 ## A player's character (co-op): which pieces and colours they picked in the
 ## dressing room. A look is a small dictionary of numbers, saved on this
-## device (user://look.json) and sent to the partner when they connect.
+## device (user://look.json) and sent to the others when they connect.
 ## CamperModel puts it on the model.
 
 const PATH := "user://look.json"
 
-const FACES: Array[String] = ["Round (M)", "Square (M)", "Angular (M)", "Oval (M)", "Heart (M)", "Long (M)",
-	"Round (F)", "Square (F)", "Angular (F)", "Oval (F)", "Heart (F)", "Long (F)"]
+## Six face shapes for men, then the same six for women: the face also says
+## which of the two the camper is (woman()), body and all.
+const FACES: Array[String] = ["Round", "Square", "Angular", "Oval", "Heart", "Long",
+	"Round", "Square", "Angular", "Oval", "Heart", "Long"]
+const SHAPES := 6
 
 ## The pieces: look key -> [label, mesh prefix, [option, ...], [name, ...]].
 ## An empty option shows nothing.
@@ -54,6 +57,11 @@ const GUEST := {"face": 9, "eyes": 0, "brows": 3, "nose": 1, "mouth": 1, "hair":
 	"top": 1, "pants": 1, "boots": 0, "pack": 2, "neck": 1, "skin": 4, "iris": 0, "hair_color": 0, "hat_color": 2, "top_color": 4,
 	"shirt_color": 1, "pants_color": 2, "boots_color": 2, "pack_color": 1}
 
+## A woman to start from (the dressing room's Man / Woman switch).
+const WOMAN := {"face": 10, "eyes": 2, "brows": 3, "nose": 1, "mouth": 1, "hair": 5, "beard": 0, "hat": 0, "glasses": 0, "build": 0,
+	"top": 3, "pants": 1, "boots": 0, "pack": 2, "neck": 0, "skin": 0, "iris": 2, "hair_color": 6, "hat_color": 1, "top_color": 1,
+	"shirt_color": 1, "pants_color": 2, "boots_color": 0, "pack_color": 1}
+
 ## This player's own look.
 static var _mine := {}
 
@@ -80,7 +88,7 @@ static func count(key: String) -> int:
 	return (PIECES[key][3] as Array).size() if PIECES.has(key) else (COLORS[key][1] as Array).size()
 
 
-## A valid look out of anything (an old save, or the partner's machine):
+## A valid look out of anything (an old save, or another player's machine):
 ## every key there, every number in range, nothing else.
 static func clean(d: Dictionary, fallback := HOST) -> Dictionary:
 	var out := {}
@@ -91,13 +99,18 @@ static func clean(d: Dictionary, fallback := HOST) -> Dictionary:
 	return out
 
 
+static func woman(look: Dictionary) -> bool:
+	return int(look["face"]) >= SHAPES
+
+
 static func random() -> Dictionary:
 	var out := {}
 	for key: String in HOST:
 		out[key] = randi() % count(key)
-	# Women's faces: no beards by chance (you can still pick one).
-	if int(out["face"]) >= 6:
+	if woman(out):
 		out["beard"] = 0
+		if int(out["hair"]) < 2:
+			out["hair"] = randi_range(2, count("hair") - 1)
 	if randf() < 0.7:
 		out["glasses"] = 0
 	return out

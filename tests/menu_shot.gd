@@ -1,6 +1,6 @@
 extends Node
 ## Saves a picture of the main menu (needs a display / xvfb).
-##   godot --path . res://tests/menu_shot.tscn -- <out.png> [help | lobby | nightmare | dress:<tab>]
+##   godot --path . res://tests/menu_shot.tscn -- <out.png> [help | lobby | nightmare | dress:<tab>[:man|:woman]]
 
 
 func _ready() -> void:
@@ -16,12 +16,16 @@ func _ready() -> void:
 			menu.call("_update_difficulty")
 		elif a == "lobby":
 			(menu.get("_lobby") as Control).visible = true
-			Net.partner_id = 2
-			menu.call("_show_partner")
+			for k in 3:
+				var l := Look.random()
+				Net.peers[k + 2] = {"look": l, "ready": false, "remote": null}
+				menu.call("_show_others")
 		elif a.begins_with("dress:"):
 			var room: DressingRoom = menu.get("_dressing")
 			room.open()
 			room.show_tab(a.get_slice(":", 1))
+			if a.get_slice_count(":") > 2:
+				room.set_woman(a.get_slice(":", 2) == "woman")
 	await get_tree().create_timer(1.8).timeout
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out)

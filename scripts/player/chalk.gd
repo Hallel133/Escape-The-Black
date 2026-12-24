@@ -56,7 +56,7 @@ func in_hand() -> bool:
 
 
 func take_out() -> void:
-	if in_hand() or not available() or player.acting or player.hidden_in or player.downed:
+	if in_hand() or not available() or player.acting or player.hidden_in or player.downed or player.helpless:
 		return
 	_aside = player.held
 	player.set_held("chalk")

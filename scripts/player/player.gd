@@ -64,11 +64,19 @@ var _mouse_sens := 0.0025
 var _last_safe := Vector3.ZERO
 var climbing := false
 var _climb_id := 0
+## Where you lie if you are caught on a ladder (its standable end).
+var _climb_safe := Vector3.ZERO
+var _off_ladder := false
 ## Busy with an animated action (pouring, hammering...): you can look, not walk.
 var acting := false
 ## Co-op: down on the ground (caught, collapsed) until your partner helps
 ## you up; hauling your partner up.
 var downed := false
+## He has you, or you just collapsed: nothing you press does anything and
+## whatever you were doing is over, until you wake up (respawn) or lie
+## there `downed`. Stronger than input_locked, which a climb, a fall or a
+## terminal takes and gives back by itself.
+var helpless := false
 var reviving := false
 var _jumps := 0
 var _lands := 0
@@ -183,7 +191,7 @@ func _apply_look() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if get_tree().paused or menu_open or (input_locked and not riding):
+	if get_tree().paused or menu_open or helpless or downed or (input_locked and not riding):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		add_look(event.relative * _mouse_sens)
@@ -203,6 +211,15 @@ func _physics_process(delta: float) -> void:
 	if riding:
 		_follow_ride()
 		_apex_y = global_position.y
+		return
+	if helpless or downed:
+		# Nothing here listens to the controls. Lying there you still fall
+		# to the ground.
+		focus = null
+		_apex_y = global_position.y
+		velocity = Vector3(0, 0.0 if helpless or is_on_floor() else velocity.y - GRAVITY * delta, 0)
+		if downed and not helpless:
+			move_and_slide()
 		return
 	_update_focus()
 	if input_locked or menu_open or get_tree().paused:
@@ -423,7 +440,7 @@ func walk_to(to: Vector3, speed := 2.2) -> void:
 ## you lie there before you can drag yourself up. Controls come back when
 ## you are standing again (a catch cancels it).
 func fall_down(severity := 0.0) -> void:
-	if knocked_down:
+	if knocked_down or helpless or downed:
 		return
 	_climb_id += 1
 	var id := _climb_id
@@ -763,12 +780,15 @@ func force_unhide() -> void:
 
 ## Climbs a ladder along `points` (feet positions), facing `face_yaw`.
 ## Input is locked meanwhile. Steep legs go rung by rung (every 0.3 m) with
-## a hand-over-hand bob and a clank; the rest is a short step.
-func climb(points: Array[Vector3], face_yaw: float) -> void:
-	if climbing:
-		return
+## a hand-over-hand bob and a clank; the rest is a short step. `safe` is
+## where you end up if you are caught on the way (default: where you began).
+## Returns whether you got there.
+func climb(points: Array[Vector3], face_yaw: float, safe := Vector3.INF) -> bool:
+	if climbing or helpless or downed:
+		return false
 	_climb_id += 1
 	var id := _climb_id
+	_climb_safe = safe if safe.is_finite() else global_position
 	climbing = true
 	input_locked = true
 	crouching = false
@@ -784,7 +804,7 @@ func climb(points: Array[Vector3], face_yaw: float) -> void:
 		while t < dur:
 			await get_tree().physics_frame
 			if id != _climb_id or not is_inside_tree():
-				return
+				return false
 			if get_tree().paused:
 				continue
 			var d := get_physics_process_delta_time()
@@ -810,6 +830,35 @@ func climb(points: Array[Vector3], face_yaw: float) -> void:
 	_apex_y = global_position.y
 	climbing = false
 	input_locked = false
+	return true
+
+
+## Caught or collapsed: whatever you were doing stops this moment (a climb,
+## a fall, work with your hands, a line of chalk).
+func seize() -> void:
+	helpless = true
+	_off_ladder = climbing
+	cancel_climb()
+	stop_walk()
+	if actions:
+		actions.cancel()
+	chalk.put_away()
+	sprinting = false
+	touch_move = Vector2.ZERO
+	velocity = Vector3.ZERO
+
+
+## Caught on a ladder: puts you at its foot (under the black screen).
+func off_ladder() -> void:
+	if _off_ladder:
+		_off_ladder = false
+		global_position = _climb_safe
+		_last_safe = _climb_safe
+
+
+## Changes when a climb is cut short.
+func climb_id() -> int:
+	return _climb_id
 
 
 func cancel_climb() -> void:
@@ -833,6 +882,8 @@ func teleport_to(pos: Vector3) -> void:
 
 func respawn(pos: Vector3, yaw: float) -> void:
 	force_unhide()
+	helpless = false
+	_off_ladder = false
 	crouching = false
 	stamina = 1.0
 	teleport_to(pos)

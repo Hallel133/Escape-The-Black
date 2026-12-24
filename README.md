@@ -16,6 +16,8 @@ down into the sewer after you), real metal, and survivor characters for the play
 Version **1.3** adds the **dressing room**: design your own camper, and your co-op partner sees them.
 Version **1.4** adds a **sewer map** that fills in as you walk and **chalk** to draw on the walls and
 floor with (Easy and Normal), and if he catches you on the last day he takes his mask off.
+Version **1.5** makes co-op a **party of up to four**, with the island balanced for it, marks where a fallen
+player lies (Easy and Normal), and puts a **woman** in the dressing room.
 Version **1.4.1** gives the photo face to him alone: campers always keep their own.
 
 Since 1.1 the world is dressed with real, scanned assets: PBR textures and photogrammetry
@@ -92,15 +94,15 @@ tunnels you have really walked through, where you are and which way you face. A 
 in its own box on the screen; it never lies on the ground and never leaves the sewer. Drawing is
 freehand, on walls and on any dry floor, and every line is on the map too, exactly as you drew it (a
 line on a wall is folded out from it). Lines and map stay when you climb out, when you lose a day and,
-in co-op, for both of you: your partner sees a line grow while you draw it. In co-op they are also
-saved on both devices, so after a dropped connection the host can tick "Same island as last time" in
-the lobby and both get them back (the game itself starts again at day 1). A single-player run can't be
+in co-op, for all of you: the others see a line grow while you draw it. In co-op they are also
+saved on every device, so after a dropped connection the host can tick "Same island as last time" in
+the lobby and everyone gets them back (the game itself starts again at day 1). A single-player run can't be
 continued after leaving it, so there they last as long as the run. Hard and Nightmare have neither.
 
 ## Dressing room
 
-Your camper stands at the side of the main menu, with **Dressing room** under them. Change the face
-(12 shapes, eyes, eyebrows, nose, mouth, skin), hair, facial hair, hat, glasses, build, clothes, boots and
+Your camper stands at the side of the main menu, with **Dressing room** under them. Choose **Man** or **Woman**, then
+change the face (6 shapes each, eyes, eyebrows, nose, mouth, skin), hair, facial hair, hat, glasses, build, clothes, boots and
 backpack, with colours; drag to turn, or press **Random**. The look is saved in `user://look.json`.
 
 The face under the Black's mask can be a photo: put a front-facing picture (about 112x144) at
@@ -111,9 +113,9 @@ mask on, and under it there is no face at all.
 The pieces are built by `tools/blender/camper_parts.py` (all of them are in `assets/source/camper.blend`,
 to look at or edit by hand) and listed in `scripts/player/look.gd`.
 
-## Co-op (two players)
+## Co-op (two to four players)
 
-Main menu → **Co-op (2 players)**.
+Main menu → **Co-op (2-4 players)**.
 * **Host a game**: your computer runs the game (an ENet server on UDP port 7777, or the next free
   one). The join code appears in the lobby and in the pause menu (Esc), with a *Copy* button:
   * **Same network**: always works on your LAN.
@@ -121,18 +123,23 @@ Main menu → **Co-op (2 players)**.
     the menu says so: forward UDP port 7777 to your computer by hand, or both join the same
     ZeroTier / Tailscale network and use the "same network" code.
 * **Join**: type the code (or an IP address, `1.2.3.4` or `1.2.3.4:7777`) and wait for the host to
-  press Start. Both of you get the same island and difficulty.
+  press Start. A room holds four and closes at Start. Everyone gets the same island and difficulty.
 * You see each other as the campers you made in the dressing room, with your torches lighting the dark, and
   hear each other's footsteps. Items, doors, crates, stations, escape progress and the covers of
   the sewer are shared; health and hunger are your own. He hunts whoever he can see.
-* **Caught or collapsed**: you go down instead of losing the day. Your partner has **30 seconds**
-  to get to you and help you up (aim at you, Use). If nobody comes, or you're both down, the day
-  is lost for both and you wake up side by side in his hut.
-* The pause menu doesn't stop the game in co-op. If the client leaves, the host carries on alone;
-  if the host leaves, the game ends for the client.
-* **In the browser** (the web build) co-op works between two browsers: host a room, your partner
-  opens the game in their own browser and types the 6-character room code (any way: `ABC-123`,
-  `abc123`, `abc-123`...). The two browsers meet through free public "introduction" servers, used
+* **Caught or collapsed**: you go down instead of losing the day. The others have **30 seconds**
+  to get to you and help you up (aim at you, Use). If nobody comes in time, or you're all down, the day
+  is lost for everyone and you wake up together in his hut.
+* **Where are they?** On Easy and Normal a mark with the distance leads to whoever is down (through the
+  nearest shaft if they are in the sewer). Within 10 m it goes away: from there you search.
+* **Three or four of you**: the island is balanced for the party. He runs a little faster and goes from one
+  to the next much faster, hears and sees further and shakes off a flare sooner; there are more noise traps,
+  and more food (and Batteries in Nightmare). See `GameState.party()` / `crowd()`.
+* The pause menu doesn't stop the game in co-op. If someone leaves, the rest carry on; if the host leaves,
+  the game ends for everyone.
+* **In the browser** (the web build) co-op works between two to four browsers: host a room, the others
+  open the game in their own browser and type the 6-character room code (any way: `ABC-123`,
+  `abc123`, `abc-123`...). The browsers meet through free public "introduction" servers, used
   together so one being down or blocked doesn't matter: the PeerJS cloud (`wss://0.peerjs.com`,
   which only relays messages in the official PeerJS format, so the game speaks it) and ntfy.sh
   (ordinary HTTPS port). Then they play directly over WebRTC; the servers are only needed for the
@@ -224,7 +231,7 @@ left, right, left, right, then tap twice. Then press **F1** / **`** (or the **DB
 god mode, freeze the caveman, noclip/fly, speed ×3, fullbright, show all items, skip the intro,
 give any item, teleport (including the Fate Tree, the raft and the bamboo grove), change the day,
 finish any escape route, heal / hurt / starve, get the satchel, summon/send away/stun the caveman,
-and trigger or force any Fate.
+watch him take off the mask, and trigger or force any Fate.
 
 ## Exporting
 
@@ -270,7 +277,11 @@ godot --headless --path . res://tests/black_face_test.tscn
 # Co-op end to end: a host and a client game on this machine play through the shared parts
 # (codes, same world, moves, items, doors, progress, the caveman, down/revive, a lost day, leaving)
 GODOT=godot tools/run_net_test.sh
-# Co-op in the browser: two Chromium sessions host and join over WebRTC through a local signaling server
+# Four players (relayed between clients, being caught on a ladder or falling, the mark, leaving)
+GODOT=godot tools/run_party_test.sh
+# The debug panel's unmasking, and back to the game
+godot --headless --path . res://tests/unmask_debug_test.tscn
+# Co-op in the browser: Chromium sessions (add 3 or 4 for a bigger party) host and join over WebRTC through a local signaling server
 GODOT=godot tools/run_web_coop_test.sh
 # The ragdoll on its own, the physical sewer covers, the survivor models and their animations
 godot --headless --path . res://tests/ragdoll_test.tscn
@@ -291,6 +302,7 @@ godot --path . res://tests/model_views.tscn -- /tmp/views ufo,helicopter       #
 godot --path . res://tests/menu_shot.tscn -- /tmp/dress.png dress:Face          # the dressing room (or lobby, nightmare)
 godot --path . res://tests/camper_shots.tscn -- /tmp/camper                    # every face, beard, hat, clothes...
 godot --path . res://tests/survivor_shots.tscn -- /tmp/survivors               # both survivors, every animation
+godot --path . --fixed-fps 30 res://tests/unmask_shots.tscn -- /tmp/unmask      # him taking off the mask
 godot --path . res://tests/body_shots.tscn -- /tmp/body                        # ragdoll, getting up, climbing in
 godot --path . res://tests/metal_shots.tscn -- /tmp/metal                      # metals by flashlight
 godot --path . res://tests/coop_shots.tscn -- host /tmp/coop                   # co-op, both screens (and:

@@ -476,6 +476,7 @@ func _unmask() -> void:
 	var length := caveman.act_once("unmask")
 	var t := 0.0
 	var shown := false
+	var seen := false
 	while not skipped and t < length + 2.6:
 		# Your head rolls a little as you fight to stay awake.
 		cam.look_at(caveman.head_position() + Vector3(0, 0.02, 0), Vector3.UP)
@@ -484,6 +485,9 @@ func _unmask() -> void:
 			# The mask comes loose.
 			shown = true
 			caveman.show_face()
+		if not seen and t > length * 0.6:
+			# He draws it aside: there he is.
+			seen = true
 			Sfx.play("stinger", -2.0, 0.8)
 			hud.shock(0.6, 0.5)
 		if t > length * 0.75:

@@ -17,6 +17,9 @@ var view: CamperView
 var _tab := "Face"
 var _tab_btns := {}
 var _rows: VBoxContainer
+## Man / Woman, always in view. Each keeps what you last had them in.
+var _who_btns: Array[Button] = []
+var _other := {}
 var _note: Label
 
 
@@ -44,6 +47,16 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 34)
 	title.add_theme_color_override("font_color", Color(0.85, 0.15, 0.1))
 	left.add_child(title)
+	var who := HBoxContainer.new()
+	who.add_theme_constant_override("separation", 8)
+	left.add_child(who)
+	for i in 2:
+		var b := _button(["Man", "Woman"][i], Vector2(0, 56), 24)
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(set_woman.bind(i == 1))
+		who.add_child(b)
+		_who_btns.append(b)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	left.add_child(tabs)
@@ -84,6 +97,7 @@ func _ready() -> void:
 
 func open() -> void:
 	look = Look.mine().duplicate()
+	_other = {}
 	view.dress(look)
 	visible = true
 	_note.text = "Drag to turn."
@@ -102,8 +116,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		close()
 
 
+## Switches to a woman or a man: a whole camper to start from (or the one
+## you had before switching).
+func set_woman(yes: bool) -> void:
+	if Look.woman(look) != yes:
+		var was := look
+		look = _other if not _other.is_empty() else (Look.WOMAN if yes else Look.HOST).duplicate()
+		_other = was
+		view.dress(look)
+	show_tab(_tab)
+
+
 func show_tab(t: String) -> void:
 	_tab = t
+	for i in 2:
+		_who_btns[i].set_pressed_no_signal(Look.woman(look) == (i == 1))
+		_who_btns[i].modulate = Color(1.0, 0.45, 0.38) if _who_btns[i].button_pressed else Color.WHITE
 	for k: String in _tab_btns:
 		var b: Button = _tab_btns[k]
 		b.set_pressed_no_signal(k == t)
@@ -113,11 +141,18 @@ func show_tab(t: String) -> void:
 		_rows.remove_child(c)
 		c.queue_free()
 	for key: String in TABS[t]:
+		if key == "beard" and Look.woman(look):
+			continue
 		_rows.add_child(_piece_row(key) if Look.PIECES.has(key) else _color_row(key))
 
 
 func pick(key: String, i: int) -> void:
-	look[key] = posmod(i, Look.count(key))
+	if key == "face":
+		# Stays among the men's or the women's.
+		var half := Look.SHAPES if Look.woman(look) else 0
+		look[key] = half + posmod(i - half, Look.SHAPES)
+	else:
+		look[key] = posmod(i, Look.count(key))
 	view.dress(look)
 
 
@@ -139,7 +174,9 @@ func _piece_row(key: String) -> Control:
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.add_theme_font_size_override("font_size", 20)
-	var update := func(): name_label.text = "%s   %d/%d" % [Look.option_name(key, look[key]), look[key] + 1, Look.count(key)]
+	var update := func():
+		var n := Look.SHAPES if key == "face" else Look.count(key)
+		name_label.text = "%s   %d/%d" % [Look.option_name(key, look[key]), int(look[key]) % n + 1, n]
 	for step: int in [-1, 1]:
 		var b := _button("<" if step < 0 else ">", Vector2(60, 46), 22)
 		b.pressed.connect(func():
@@ -196,12 +233,16 @@ func _button(text: String, size_: Vector2, font: int) -> Button:
 
 
 func _on_random() -> void:
+	# (Stays the woman or the man you chose.)
+	var yes := Look.woman(look)
 	look = Look.random()
+	while Look.woman(look) != yes:
+		look = Look.random()
 	view.dress(look)
 	show_tab(_tab)
 
 
 func _on_reset() -> void:
-	look = Look.HOST.duplicate()
+	look = (Look.WOMAN if Look.woman(look) else Look.HOST).duplicate()
 	view.dress(look)
 	show_tab(_tab)

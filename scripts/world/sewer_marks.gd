@@ -61,8 +61,8 @@ func setup(ug: Underground) -> SewerMarks:
 	_mat.shader = preload("res://assets/shaders/chalk.gdshader")
 	_device = "%08x" % (randi() & 0xFFFFFFFF)
 	_restore()
-	# Host and guest never share a tag, even as two windows on one device.
-	tag = _device + ("h" if Net.is_host or not Net.in_game else "g")
+	# No two players share a tag, even as two windows on one device.
+	tag = _device + "hgij"[Net.slot_of() % 4 if Net.in_game else 0]
 	return self
 
 
@@ -181,7 +181,7 @@ func _set_points(s: Dictionary, p: PackedVector3Array, n: PackedVector3Array) ->
 	_mesh(s, 0)
 
 
-## Puts a whole line there (from the partner or the save). The same line
+## Puts a whole line there (from another player or the save). The same line
 ## again just replaces itself.
 func put(id: String, bytes: PackedByteArray) -> void:
 	var pn := unpack(bytes)
@@ -386,7 +386,7 @@ func _theirs(id: String) -> bool:
 	return not id.begins_with(tag + "-")
 
 
-## The partner is gone: a line they were in the middle of stays as it is.
+## A player left: a line they were in the middle of stays as it is.
 func partner_gone() -> void:
 	for id: String in strokes.keys():
 		if strokes[id].live and _theirs(id):

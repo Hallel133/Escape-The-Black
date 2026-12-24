@@ -20,6 +20,7 @@ var _noise_t := 0.0
 var _loop_name := ""
 ## Co-op: the partner is running this sequence (here it only counts down).
 var _remote_seq := false
+var _remote_state := {}
 
 
 func _ready() -> void:
@@ -178,14 +179,24 @@ func _leave_message() -> String:
 	return "You stepped away. It stopped."
 
 
+## Co-op: a player left. If this was theirs it stops; if it is still going
+## on another machine, that machine says so again within a second.
+func remote_gone() -> void:
+	if _remote_seq:
+		apply_net_state({"sa": false})
+
+
 # --- co-op: the sequence the partner started counts down here too ------------
 
 func net_state() -> Dictionary:
-	return {"sa": seq_active and not _remote_seq, "sl": seq_label, "st": ceili(seq_time), "tt": seq_total, "ls": _loop_name}
+	if _remote_seq:
+		return _remote_state  # (not ours: nothing new to tell anyone)
+	return {"sa": seq_active, "sl": seq_label, "st": ceili(seq_time), "tt": seq_total, "ls": _loop_name}
 
 
 func apply_net_state(d: Dictionary) -> void:
 	var on: bool = d.get("sa", false)
+	_remote_state = d
 	if on and not seq_active:
 		seq_active = true
 		_remote_seq = true

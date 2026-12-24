@@ -273,6 +273,19 @@ func sewer_aids() -> bool:
 	return difficulty <= Difficulty.NORMAL
 
 
+## How many started this run together (1 = alone, up to 4). A bigger party
+## has more hands and more eyes, so the island pushes back harder: see
+## Caveman (speed, hearing, sight, stun), Island (food, batteries, traps).
+func party() -> int:
+	return Net.party if Net.in_game else 1
+
+
+## How far the party is over two (0, 1 or 2): two is what co-op was
+## balanced for.
+func crowd() -> int:
+	return maxi(0, party() - 2)
+
+
 ## NIGHTMARE: pitch black (the flashlight is the only light and it eats
 ## batteries), merciless, and he is faster and shrugs off flares quicker.
 func nightmare() -> bool:

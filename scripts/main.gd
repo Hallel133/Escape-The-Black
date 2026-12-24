@@ -16,8 +16,12 @@ var play_endings := true
 var _busy := false
 ## The world is handed to the player (the loading screen is gone).
 var _started := false
-## Co-op: your partner (RemotePlayer), how long you can stay down.
-var partner: RemotePlayer
+## Co-op: the others (peer id -> RemotePlayer; up to three), the first of
+## them (null when you are alone), and how long you can stay down.
+var partners := {}
+var partner: RemotePlayer:
+	get:
+		return partners.values()[0] if not partners.is_empty() else null
 const DOWN_TIME := 30.0
 var _down_t := 0.0
 
@@ -99,23 +103,58 @@ func _ready() -> void:
 	start()
 
 
-## Co-op: the partner's body, the caveman on the host only, the sync.
+## Co-op: the others' bodies, the caveman on the host only, the sync.
 func _setup_coop() -> void:
-	partner = RemotePlayer.new().setup(Net.partner_look, Net.partner_id)
-	partner.name = "Partner"
-	add_child(partner)
-	# Host and client wash up side by side.
-	var side := Vector3(cos(island.wreck_spawn_yaw), 0, -sin(island.wreck_spawn_yaw)) * 1.3
-	var mine := island.wreck_spawn + (side if not Net.is_host else Vector3.ZERO)
-	player.respawn(mine, island.wreck_spawn_yaw)
-	partner.global_position = island.wreck_spawn + (side if Net.is_host else Vector3.ZERO)
-	Net.remote = partner
-	caveman.players = [player, partner] as Array[Node3D]
+	var hunted: Array[Node3D] = [player]
+	for id: int in Net.ids():
+		if not Net.peers.has(id):
+			continue
+		var r := RemotePlayer.new().setup(Net.peers[id].look, id)
+		r.name = "Partner%d" % id
+		add_child(r)
+		r.global_position = _beach_spot(Net.slot_of(id))
+		Net.peers[id].remote = r
+		partners[id] = r
+		hunted.append(r)
+	player.respawn(_beach_spot(Net.slot_of()), island.wreck_spawn_yaw)
+	if hunted.size() > 1:
+		caveman.players = hunted
 	if not Net.is_host:
 		caveman.net_puppet = true
 		caveman.enabled = false
 	Net.attach(self)
 	hud.setup_coop()
+
+
+## Co-op: everyone washes up side by side, a second pair behind the first.
+func _beach_spot(slot: int) -> Vector3:
+	var yaw := island.wreck_spawn_yaw
+	var side := Vector3(cos(yaw), 0, -sin(yaw)) * 1.3
+	var back := Vector3(sin(yaw), 0, cos(yaw)) * 1.4
+	var p := island.wreck_spawn + side * (slot % 2) + back * (slot / 2)
+	return island.wreck_spawn if slot == 0 else _clear_spot(Vector3(p.x, island.height_at(p.x, p.z) + 0.1, p.z), island.wreck_spawn)
+
+
+## Co-op: everyone wakes in his hut, around the middle of it.
+func _hut_spot(slot: int) -> Vector3:
+	var a: float = island.player_spawn_yaw + [PI, 0.0, PI * 0.5, PI * 1.5][slot % 4]
+	return _clear_spot(island.player_spawn + Vector3(cos(a), 0, -sin(a)) * 1.2, island.player_spawn)
+
+
+## `want`, or closer to `middle` if something stands there.
+func _clear_spot(want: Vector3, middle: Vector3) -> Vector3:
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.36
+	cap.height = 1.6
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = GameState.L_WORLD | GameState.L_DOOR
+	for k: float in [1.0, 0.75, 0.5, 0.25]:
+		var p := middle.lerp(want, k)
+		q.transform = Transform3D(Basis.IDENTITY, p + Vector3(0, 1.1, 0))
+		if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			return p
+	return middle
 
 
 ## Starts the game (the intro, or straight to day 1).
@@ -408,6 +447,7 @@ func fate_doom() -> void:
 		_go_down(true)
 		return
 	_busy = true
+	player.seize()
 	player.input_locked = true
 	caveman.enabled = false
 	if touch:
@@ -440,6 +480,7 @@ func fate_doom() -> void:
 ## static with a red flash, a scream - then black.
 func _jumpscare() -> void:
 	player.force_unhide()
+	hud.fade(0.0, 0.05)  # (you may have been halfway down a dark shaft)
 	var eye := player.camera.global_position
 	var to := caveman.global_position - player.global_position
 	to.y = 0.0
@@ -490,10 +531,11 @@ func _jumpscare() -> void:
 
 func _on_caught() -> void:
 	if partner:
-		# Co-op: whoever he caught goes down (the partner on their machine).
-		if caveman.player == partner:
-			Net.send("caught")
-			caveman.reset_to(island.far_waypoint(partner.global_position))
+		# Co-op: whoever he caught goes down (the others on their machine).
+		var other := caveman.player as RemotePlayer
+		if other:
+			Net.send_to(other.peer_id, "caught")
+			caveman.reset_to(island.far_waypoint(other.global_position))
 		else:
 			_go_down(true)
 		return
@@ -514,6 +556,7 @@ func _lose_day(fainted: bool, shared := false) -> void:
 		return
 	_busy = true
 	_down_t = 0.0
+	player.seize()
 	player.input_locked = true
 	caveman.enabled = false
 	if touch:
@@ -539,6 +582,7 @@ func _lose_day(fainted: bool, shared := false) -> void:
 	else:
 		await _jumpscare()
 
+	player.off_ladder()
 	var where := player.hidden_in.exit_point if player.hidden_in else player.global_position
 	player.chalk.put_away()
 	if player.held != "":
@@ -560,12 +604,13 @@ func _lose_day(fainted: bool, shared := false) -> void:
 
 	var activity := GameState.last_activity_pos if GameState.last_activity_pos != Vector3.ZERO else where
 	if partner == null or Net.is_host:
-		island.add_learned_trap(activity)
+		# More hands, more traps.
+		for i in maxi(1, GameState.party() - 1):
+			island.add_learned_trap(activity)
 	var spawn := island.player_spawn
 	if partner:
 		_stand_up()
-		var side := Vector3(cos(island.player_spawn_yaw), 0, -sin(island.player_spawn_yaw)) * 1.2
-		spawn += side if not Net.is_host else -side
+		spawn = _hut_spot(Net.slot_of())
 	player.respawn(spawn, island.player_spawn_yaw)
 	caveman.reset_to(island.far_waypoint(island.player_spawn))
 	island.spawn_food(GameState.run_seed + GameState.day * 7919)
@@ -581,7 +626,7 @@ func _lose_day(fainted: bool, shared := false) -> void:
 	if fainted:
 		text = "You collapsed. He found you before dawn and dragged you back to his hut.\nHe has set new traps where you were busy."
 	if shared:
-		text = "Nobody came. He dragged you both back to his hut.\nHe has set new traps where you were busy."
+		text = "Nobody came. He dragged you %s back to his hut.\nHe has set new traps where you were busy." % ("both" if GameState.party() == 2 else "all")
 	if days_left == 1:
 		text = "This is your last chance."
 	if bought:
@@ -619,6 +664,35 @@ func _game_over(caught: bool) -> void:
 			await play_ending("unmask")
 		await play_ending("gameover")
 	_show_end(false, "")
+
+
+## Debug panel: the moment he takes off his mask (what you see if he
+## catches you on the last day), then back to the game as it was.
+func rehearse_unmask() -> void:
+	if _busy or player.downed or player.helpless or player.riding:
+		return
+	_busy = true
+	var bare := caveman.barefaced
+	var yaw := player.rotation.y
+	player.seize()
+	player.input_locked = true
+	player.force_unhide()
+	player.off_ladder()
+	if touch:
+		touch.release_all()
+	caveman.put_on_mask()
+	await play_ending("unmask")
+	if not bare:
+		caveman.put_on_mask()
+	caveman.hold_position(0.0)
+	caveman.reset_to(island.far_waypoint(player.global_position))
+	hud.set_cinematic(false)
+	player.camera.make_current()
+	player.respawn(player.global_position, yaw)
+	player.input_locked = false
+	caveman.enabled = true
+	_busy = false
+	await hud.fade(0.0, 0.6)
 
 
 ## The end screen. The run is over: nothing to come back to.
@@ -661,7 +735,7 @@ func _restart() -> void:
 	get_tree().paused = false
 	if partner:
 		# Co-op: the host starts a new game for both.
-		if Net.is_host and Net.partner_id != 0:
+		if Net.is_host:
 			Net.start_game()
 		else:
 			GameState.say("Only the host can start a new game.")
@@ -681,19 +755,21 @@ func _to_menu() -> void:
 
 # --- co-op ---------------------------------------------------------------------------
 
-## Caught or collapsed with a partner: you go down instead of losing the day.
-## They have DOWN_TIME seconds to haul you up; if they're down too (or
-## gone), the day is lost for both.
+## Caught or collapsed with others around: you go down instead of losing
+## the day. They have DOWN_TIME seconds to haul you up; when everyone is
+## down, or nobody came in time, the day is lost for all.
 func _go_down(caught: bool) -> void:
-	if player.downed or _busy:
+	if player.downed or player.helpless or _busy:
 		return
 	if touch:
 		touch.release_all()
 	for s: EscapeStation in get_tree().get_nodes_in_group("stations"):
 		if not s._remote_seq:
 			s.cancel_sequence()
-	var alone := Net.partner_id == 0 or (partner and partner.downed)
+	# Whatever you were doing (climbing, falling, working) is over right now.
+	player.seize()
 	player.input_locked = true
+	var spot := player.hidden_in
 	if caught:
 		caveman.hold_position(2.0)
 		await _jumpscare()
@@ -702,33 +778,45 @@ func _go_down(caught: bool) -> void:
 	else:
 		player.force_unhide()
 		Sfx.play("drop", -6.0, 0.6)
-	if alone:
-		_request_lose_day()
+	if _busy or not is_inside_tree():
+		return  # the day was lost (or won) meanwhile
+	player.off_ladder()
+	if spot:
+		player.global_position = spot.exit_point
+	if partners.is_empty():
+		_lose_day(false, true)  # they left just now
 		return
 	player.downed = true
-	player.force_unhide()
+	player.helpless = false
 	_down_t = DOWN_TIME
 	Net.send("downed")
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(player.head, "position:y", 0.3, 0.6)
 	tw.tween_property(player.head, "rotation:z", 0.9, 0.6)
 	await hud.fade(0.35, 0.4)
-	GameState.say("You're down. Hold on - your partner can still pull you up.")
+	if player.downed:
+		GameState.say("You're down. Hold on - %s can still pull you up." % _friends())
 
 
-## Your partner hauled you up.
-func _revived() -> void:
-	if not player.downed:
+func _friends() -> String:
+	return "your partner" if GameState.party() == 2 else "the others"
+
+
+## Somebody hauled you up.
+func _revived(by: int) -> void:
+	if not player.downed or _busy:
 		return
 	_stand_up()
 	GameState.set_health(12)
-	GameState.say("Your partner hauls you to your feet.")
+	GameState.say("%s hauls you to your feet." % Net.name_of(by, true))
 	Sfx.play("breath", -6.0, 1.0)
 
 
 func _stand_up() -> void:
 	player.downed = false
+	player.helpless = false
 	_down_t = 0.0
+	_all_down_t = 0.0
 	player.head.rotation.z = 0.0
 	player.reset_view()
 	player.input_locked = _busy
@@ -736,58 +824,95 @@ func _stand_up() -> void:
 	hud.set_banner("")
 
 
+## Everyone who is down, except you.
+func downed_partners() -> Array[RemotePlayer]:
+	var out: Array[RemotePlayer] = []
+	for r: RemotePlayer in partners.values():
+		if r.downed:
+			out.append(r)
+	return out
+
+
+var _all_down_t := 0.0
+
+
 func _coop_tick(delta: float) -> void:
+	var down := downed_partners()
+	# EASY and NORMAL: a mark leads you to them, until you are close.
+	var lost: Array[RemotePlayer] = []
+	if GameState.sewer_aids() and not (_busy or player.downed or player.helpless):
+		lost = down
+	hud.rescue.show_for(lost)
+	# Nobody left standing: the host calls it (after a moment, so somebody
+	# who is just getting up counts).
+	_all_down_t = _all_down_t + delta if player.downed and down.size() == partners.size() else 0.0
 	if player.downed:
 		_down_t -= delta
-		hud.set_banner("YOU'RE DOWN  -  your partner can help you up  %d" % ceili(maxf(_down_t, 0.0)))
-		if _down_t <= 0.0 and not _busy:
+		hud.set_banner("YOU'RE DOWN  -  %s can help you up  %d" % [_friends(), ceili(maxf(_down_t, 0.0))])
+		if not _busy and (_down_t <= 0.0 or (Net.is_host and _all_down_t > 0.7)):
 			_down_t = 0.0
 			_request_lose_day()
-	elif partner.downed:
-		hud.set_banner("YOUR PARTNER IS DOWN - get to them and help them up!")
+	elif down.size() == 1:
+		hud.set_banner("%s IS DOWN - get to them and help them up!" % Net.name_of(down[0].peer_id).to_upper())
+	elif down.size() > 1:
+		var names := down.map(func(r: RemotePlayer): return Net.name_of(r.peer_id).to_upper())
+		hud.set_banner("%s ARE DOWN - get to them and help them up!" % " AND ".join(names))
 	else:
 		hud.set_banner("")
 
 
-## The day is lost for both (both down, time ran out, nobody to help).
+## The day is lost for everyone (all down, or time ran out).
 func _request_lose_day() -> void:
 	if _busy:
 		return
-	if Net.is_host or Net.partner_id == 0:
+	if Net.is_host or partners.is_empty():
 		Net.send("lose_day")
 		_lose_day(false, true)
-	else:
-		Net.send("need_lose_day")
+	elif _asked_t < Time.get_ticks_msec():
+		_asked_t = Time.get_ticks_msec() + 1000
+		Net.send_to(1, "need_lose_day")
 
 
-## The partner left: you carry on alone.
-func partner_left() -> void:
+var _asked_t := 0
+
+
+## One of the others left: the rest carry on (alone, if they were the last).
+func partner_left(id: int) -> void:
+	var r: RemotePlayer = partners.get(id)
+	if r == null:
+		return
+	var who := Net.name_of(id, true)
+	partners.erase(id)
 	if island.underground.marks:
 		island.underground.marks.partner_gone()
+	for s: EscapeStation in get_tree().get_nodes_in_group("stations"):
+		s.remote_gone()
+	caveman.players.erase(r)
+	if caveman.player == r:
+		caveman.player = player
+	r.queue_free()
+	if not partners.is_empty():
+		GameState.say("%s left the island." % who)
+		return
+	hud.set_banner("")
+	hud.rescue.show_for(downed_partners())
 	if player.downed:
 		# Nobody left to help you up.
 		_stand_up()
 		_lose_day(false, true)
-	if partner:
-		caveman.players = [player] as Array[Node3D]
-		caveman.player = player
-		partner.queue_free()
-		partner = null
-		Net.remote = null
-		hud.set_banner("")
-		GameState.say("Your partner left the island. You're on your own now.")
+	GameState.say("%s left the island. You're on your own now." % who)
 
 
-## Something the partner's machine tells this one.
-func net_event(event: String, args: Array) -> void:
+## Something another player's machine (`from`) tells this one.
+func net_event(event: String, args: Array, from: int) -> void:
 	match event:
 		"caught":
 			_go_down(true)
 		"revive":
-			_revived()
+			_revived(from)
 		"downed":
-			if partner:
-				partner.downed = true
+			if partners.has(from):
+				partners[from].downed = true
 			Sfx.play("stinger", -6.0, 0.8)
 		"lose_day":
 			_lose_day(false, true)

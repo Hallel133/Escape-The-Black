@@ -1,6 +1,6 @@
 extends Node
-## Co-op for two players over the network (no server needed: one player
-## hosts, the other joins with a code).
+## Co-op for two to four players over the network (no server needed: one
+## player hosts, the others join with a code).
 ##
 ##  * Hosting opens an ENet server on this computer (UDP port 7777, or the
 ##    next free one) and asks the router to forward it (UPnP, in the
@@ -11,14 +11,17 @@ extends Node
 ##    difficulty, build the same world behind the loading screen and start
 ##    together.
 ##  * In the game every player moves and acts on their own machine. What
-##    they change in the world is sent to the other: each synced object
+##    they change in the world is sent to the others: each synced object
 ##    (group "net_sync") has net_state() / apply_net_state(), and anything
 ##    whose state changed is sent (see _poll). The host runs the caveman and
-##    streams him to the client. Health and hunger stay with each player.
+##    streams him to the clients. Health and hunger stay with each player.
+##  * Clients talk to each other through the host (Godot relays it), so
+##    every RPC here can go to everyone or to any one of them.
 ##
 ## Single player never touches any of this (`active` is false).
 
 signal status_changed(text: String)
+## Someone came into the room / left it / changed their clothes.
 signal partner_joined
 signal partner_left
 signal partner_look_changed
@@ -29,6 +32,7 @@ signal event_received(name: String, args: Array)
 
 const PORT := 7777
 const PORT_TRIES := 10
+const MAX_PLAYERS := 4
 const ALPHABET := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 ## Partner and caveman updates per second.
 const POSE_RATE := 20.0
@@ -41,18 +45,25 @@ var port := PORT
 var lan_code := ""
 var internet_code := ""
 var upnp_status := ""
-var partner_id := 0
-## What your partner wears (they send it when you connect; see Look).
-var partner_look := Look.GUEST
-var partner_ready := false
+## The others in the room: peer id -> {"look": what they wear (they send it
+## when you connect; see Look), "ready": their world is built, "remote":
+## their RemotePlayer in the game}.
+var peers := {}
+## Any one of them (0 = nobody else here).
+var partner_id: int:
+	get:
+		return peers.keys()[0] if not peers.is_empty() else 0
+## How many started the game together (the balance goes by it), and who was
+## who: peer ids in order, the host first.
+var party := 1
+var _order: Array = []
 var local_ready := false
 var in_game := false
-## True while a change from the partner is being applied (no echo, no
+## True while a change from another player is being applied (no echo, no
 ## second noise for the caveman, no messages).
 var applying_remote := false
 
 var main: Node
-var remote: Node3D  # RemotePlayer
 ## ENet and UPnP are not compiled into the browser build: they are only
 ## touched through ClassDB / untyped variables, so this script still loads
 ## there (and co-op just isn't offered).
@@ -90,6 +101,39 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func(): _fail("Couldn't reach the host."))
 	multiplayer.server_disconnected.connect(_on_server_gone)
+
+
+# --- who is here ----------------------------------------------------------------
+
+## Players in the room, you included.
+func count() -> int:
+	return peers.size() + 1
+
+
+## Everyone's peer id, the host first. During a game: as it started.
+func ids() -> Array:
+	if in_game and not _order.is_empty():
+		return _order
+	var out := peers.keys()
+	out.append(my_id())
+	out.sort()
+	return out
+
+
+func my_id() -> int:
+	return multiplayer.get_unique_id() if active else 1
+
+
+## A player's place in the party: 0 = the host, then 1, 2, 3 (default: yours).
+func slot_of(id := 0) -> int:
+	return maxi(0, ids().find(id if id != 0 else my_id()))
+
+
+## What to call a player: with two of you there is only "your partner".
+func name_of(id: int, capital := false) -> String:
+	if ids().size() <= 2:
+		return "Your partner" if capital else "your partner"
+	return "Player %d" % (slot_of(id) + 1)
 
 
 # --- codes -----------------------------------------------------------------
@@ -162,7 +206,7 @@ func host(room_code := "") -> String:
 	var err := ERR_CANT_CREATE
 	for i in PORT_TRIES:
 		port = PORT + i
-		err = _peer.call("create_server", port, 1)
+		err = _peer.call("create_server", port, MAX_PLAYERS - 1)
 		if err == OK:
 			break
 	if err != OK:
@@ -262,12 +306,12 @@ func leave() -> void:
 		_upnp = null
 	active = false
 	is_host = false
-	partner_id = 0
-	partner_ready = false
+	peers.clear()
+	party = 1
+	_order = []
 	local_ready = false
 	in_game = false
 	main = null
-	remote = null
 	_nodes.clear()
 	_last.clear()
 	_closing = false
@@ -280,41 +324,57 @@ func _exit_tree() -> void:
 
 
 func _on_peer_connected(id: int) -> void:
-	if is_host and partner_id != 0:
+	if peers.has(id):
 		return
 	print("coop: partner connected (peer %d)" % id)
-	Portal.room(lan_code)
-	partner_id = id
-	partner_look = Look.GUEST if is_host else Look.HOST
+	peers[id] = {"look": Look.HOST if id == 1 else Look.GUEST, "ready": false, "remote": null}
+	Portal.room(lan_code, is_host and count() < MAX_PLAYERS and not in_game)
 	_rpc_look.rpc_id(id, Look.mine())
 	partner_joined.emit()
-	status_changed.emit("Your partner is here. Press Start." if is_host else "Connected! Waiting for the host to press Start...")
+	status_changed.emit(room_text())
 
 
-## The partner's look. It comes from another machine: only known choices
-## get through (Look.clean).
+## The lobby's line about who is here.
+func room_text() -> String:
+	if not is_host:
+		return "Connected (%d of %d players). Waiting for the host to press Start..." % [count(), MAX_PLAYERS]
+	if peers.is_empty():
+		return "Room open. Waiting for the others..."
+	if count() == MAX_PLAYERS:
+		return "All %d of you are here. Press Start." % MAX_PLAYERS
+	return "%d of up to %d players are here. Press Start, or wait for more." % [count(), MAX_PLAYERS]
+
+
+## A player's look. It comes from another machine: only known choices get
+## through (Look.clean).
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_look(d: Dictionary) -> void:
-	partner_look = Look.clean(d, partner_look)
-	partner_look_changed.emit()
+	var from := multiplayer.get_remote_sender_id()
+	if peers.has(from):
+		peers[from].look = Look.clean(d, peers[from].look)
+		partner_look_changed.emit()
 
 
 func _on_peer_disconnected(id: int) -> void:
-	if id != partner_id:
+	if not peers.has(id):
 		return
-	partner_id = 0
-	partner_ready = false
+	print("coop: peer %d left" % id)
+	peers.erase(id)
 	partner_left.emit()
-	if in_game and main and is_host:
-		main.call("partner_left")
+	# (The host leaving ends the game for everyone: _on_server_gone.)
+	if not is_host and id == 1:
+		return
+	if in_game and main:
+		main.call("partner_left", id)
+	elif not in_game:
+		Portal.room(lan_code, is_host)
+		status_changed.emit(room_text())
 
 
 func _on_connected() -> void:
 	if _link:
 		_link.done_signaling()
-	partner_id = 1
-	partner_joined.emit()
-	status_changed.emit("Connected. Waiting for the host to start...")
+	status_changed.emit(room_text())
 
 
 func _on_server_gone() -> void:
@@ -333,11 +393,14 @@ func _fail(reason: String) -> void:
 	join_failed.emit(reason)
 
 
-## The ping to the partner (ms), or -1.
-func ping() -> int:
-	if _peer == null or partner_id == 0 or web():
+## The ping to another player (ms), or -1 if this machine can't tell (the
+## others are reached through the host).
+func ping(id := 0) -> int:
+	if id == 0:
+		id = 1 if not is_host else partner_id
+	if _peer == null or not peers.has(id) or web() or (not is_host and id != 1):
 		return -1
-	var p: Object = _peer.call("get_peer", partner_id)
+	var p: Object = _peer.call("get_peer", id)
 	var rtt := ClassDB.class_get_integer_constant("ENetPacketPeer", "PEER_ROUND_TRIP_TIME")
 	return int(p.call("get_statistic", rtt)) if p else -1
 
@@ -383,8 +446,7 @@ func _web_host(code: String) -> String:
 	is_host = true
 	lan_code = show_code(code)
 	internet_code = ""
-	upnp_status = "Works from anywhere: your partner opens the game in their browser and types the code."
-	pass
+	upnp_status = "Works from anywhere: your friends open the game in their browser and type the code."
 	print("coop: hosting room ", lan_code)
 	Portal.room(lan_code, true)
 	return ""
@@ -412,7 +474,8 @@ func _web_join(code: String) -> String:
 
 
 ## Test hook (web): ?coop=host&code=XXXXXX opens that room and starts the
-## game as soon as the partner is in; ?coop=join&code=XXXXXX joins it.
+## game as soon as the others are in (&party=3: two more); ?coop=join&code=
+## XXXXXX joins it.
 var _hook_done := false
 
 
@@ -430,9 +493,11 @@ func run_page_hook() -> void:
 		if err != "":
 			print("coop: ", err)
 			return
+		var want := clampi(int(WebRtcLink.page_param("party")), 2, MAX_PLAYERS)
 		partner_joined.connect(func():
-			await get_tree().create_timer(1.0).timeout
-			start_game(), CONNECT_ONE_SHOT)
+			if count() == want:
+				await get_tree().create_timer(1.0).timeout
+				start_game())
 	else:
 		var err := join(c)
 		if err != "":
@@ -445,9 +510,10 @@ func run_page_hook() -> void:
 var same_island := false
 
 
-## Host: start the game for both (same world, same difficulty).
+## Host: start the game for everyone (same world, same difficulty). The
+## room closes: nobody can come in half way.
 func start_game() -> void:
-	if not is_host or partner_id == 0:
+	if not is_host or peers.is_empty():
 		return
 	GameState.new_game()
 	if same_island:
@@ -457,26 +523,36 @@ func start_game() -> void:
 		if not d.is_empty() and int(d["difficulty"]) == GameState.difficulty:
 			GameState.run_seed = int(d["seed"])
 		same_island = false
-	_rpc_start.rpc(GameState.run_seed, GameState.difficulty)
-	_begin(GameState.run_seed, GameState.difficulty)
+	in_game = false
+	var order := ids()
+	if _peer:
+		_peer.refuse_new_connections = true
+	Portal.room(lan_code)
+	_rpc_start.rpc(GameState.run_seed, GameState.difficulty, order)
+	_begin(GameState.run_seed, GameState.difficulty, order)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_start(seed_value: int, diff: int) -> void:
-	_begin(seed_value, diff)
+func _rpc_start(seed_value: int, diff: int, order: Array) -> void:
+	_begin(seed_value, diff, order)
 
 
-func _begin(seed_value: int, diff: int) -> void:
+func _begin(seed_value: int, diff: int, order: Array) -> void:
+	_order = order
+	party = order.size()
 	GameState.difficulty = diff
 	GameState.new_game()
 	GameState.run_seed = seed_value
 	GameState.skip_intro = true
 	local_ready = false
-	partner_ready = false
+	main = null
+	for id: int in peers:
+		peers[id].ready = false
+		peers[id].remote = null
 	in_game = true
 	if _link:
 		_link.done_signaling()
-	print("coop: game starting (seed %d)" % seed_value)
+	print("coop: game starting (seed %d, %d players)" % [seed_value, party])
 	_det_id = 0
 	_run_id = 0
 	game_starting.emit()
@@ -485,18 +561,20 @@ func _begin(seed_value: int, diff: int) -> void:
 
 
 ## Behind the loading screen: the world is built here. Waits (awaitable)
-## until the partner's is too.
+## until everyone else's is too.
 func ready_to_play() -> void:
 	local_ready = true
 	_rpc_ready.rpc()
-	while active and not partner_ready:
+	while active and peers.values().any(func(p: Dictionary): return not p.ready):
 		await get_tree().process_frame
 	everyone_ready.emit()
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_ready() -> void:
-	partner_ready = true
+	var from := multiplayer.get_remote_sender_id()
+	if peers.has(from):
+		peers[from].ready = true
 
 
 # --- the game: objects ---------------------------------------------------------------
@@ -551,10 +629,10 @@ func id_of(n: Node) -> String:
 func _on_node_gone(id: String, n: Node) -> void:
 	_nodes.erase(id)
 	_last.erase(id)
-	if not in_game or applying_remote or _closing or partner_id == 0:
+	if not in_game or applying_remote or _closing or peers.is_empty():
 		return
 	if is_instance_valid(n) and n.is_queued_for_deletion():
-		_rpc_gone.rpc_id(partner_id, id)
+		_rpc_gone.rpc(id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -568,11 +646,11 @@ func _rpc_gone(id: String) -> void:
 		applying_remote = false
 
 
-## A pickup made by this player (dropped, out of a crate): the partner gets
+## A pickup made by this player (dropped, out of a crate): the others get
 ## the same one.
 func spawned_pickup(id: String, item: String, pos: Vector3) -> void:
-	if active and in_game and partner_id != 0:
-		_rpc_spawn.rpc_id(partner_id, id, item, pos)
+	if active and in_game and not peers.is_empty():
+		_rpc_spawn.rpc(id, item, pos)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -604,13 +682,13 @@ func _poll() -> void:
 		var st: Dictionary = n.net_state()
 		if st.hash() != (_last.get(id, {}) as Dictionary).hash():
 			_last[id] = st
-			_rpc_state.rpc_id(partner_id, id, st)
+			_rpc_state.rpc(id, st)
 
 
 # --- the game: players, caveman, events ---------------------------------------------------
 
 func _process(delta: float) -> void:
-	if not active or not in_game or main == null or partner_id == 0:
+	if not active or not in_game or main == null or peers.is_empty():
 		return
 	_poll_t -= delta
 	if _poll_t <= 0.0:
@@ -620,14 +698,16 @@ func _process(delta: float) -> void:
 	if _pose_t <= 0.0:
 		_pose_t = 1.0 / POSE_RATE
 		if main.player:
-			_rpc_pose.rpc_id(partner_id, main.player.net_pose())
+			_rpc_pose.rpc(main.player.net_pose())
 		if is_host and main.caveman:
-			_rpc_caveman.rpc_id(partner_id, main.caveman.net_snapshot())
+			_rpc_caveman.rpc(main.caveman.net_snapshot())
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _rpc_pose(d: Dictionary) -> void:
-	if remote:
+	var from := multiplayer.get_remote_sender_id()
+	var remote: Node3D = peers[from].remote if peers.has(from) else null
+	if is_instance_valid(remote):
 		remote.push_pose(d)
 		_poses += 1
 		if _poses == 1 or _poses % 200 == 0:
@@ -649,8 +729,8 @@ func _rpc_caveman(d: Dictionary) -> void:
 
 ## A noise the client made: the caveman lives on the host.
 func noise(pos: Vector3, loudness: float, source: String) -> void:
-	if active and in_game and not is_host and partner_id != 0 and not applying_remote:
-		_rpc_noise.rpc_id(partner_id, pos, loudness, source)
+	if active and in_game and not is_host and not applying_remote:
+		_rpc_noise.rpc_id(1, pos, loudness, source)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -659,17 +739,23 @@ func _rpc_noise(pos: Vector3, loudness: float, source: String) -> void:
 	NoiseBus.noise_made.emit(pos, loudness, source)
 
 
-## Something happened that the partner has to act on (caught, downed,
-## revived, a day lost, escaped...).
+## Something happened that the others have to act on (downed, a day lost,
+## escaped, chalk...).
 func send(event: String, args: Array = []) -> void:
 	if Portal.tame() and event in ["chalk", "chalk_end", "chalk_all"]:
 		return
-	if active and in_game and partner_id != 0:
-		_rpc_event.rpc_id(partner_id, event, args)
+	if active and in_game and not peers.is_empty():
+		_rpc_event.rpc(event, args)
+
+
+## The same for one player only (caught, revived), or for the host (1).
+func send_to(id: int, event: String, args: Array = []) -> void:
+	if active and in_game and peers.has(id):
+		_rpc_event.rpc_id(id, event, args)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_event(event: String, args: Array) -> void:
 	event_received.emit(event, args)
 	if main:
-		main.call("net_event", event, args)
+		main.call("net_event", event, args, multiplayer.get_remote_sender_id())

@@ -21,8 +21,8 @@ const EYE_HEIGHT := 1.9
 const BASE_HEARING := 14.0
 
 var state: int = State.PATROL
-## Who he is after: the player (or in co-op the one of the two he goes for:
-## a Player here, or the partner's RemotePlayer).
+## Who he is after: the player (or in co-op the one of them he goes for:
+## a Player here, or another's RemotePlayer).
 var player: Node3D
 ## Co-op: everyone he can hunt (empty in single player).
 var players: Array[Node3D] = []
@@ -162,11 +162,11 @@ func reset_to(pos: Vector3) -> void:
 func stun(push := Vector3.ZERO) -> void:
 	if net_puppet:
 		# The flare hit him on this screen: the real one is on the host.
-		Net.send("stun", [push])
+		Net.send_to(1, "stun", [push])
 		return
 	if crossing:
 		return
-	_stun_t = GameState.by_difficulty(25.0, 20.0, 14.0, 7.0)
+	_stun_t = GameState.by_difficulty(25.0, 20.0, 14.0, 7.0) * (1.0 - 0.15 * GameState.crowd())
 	_getting_up = 0.0
 	_enter(State.STUNNED)
 	Sfx.play_3d("stun", global_position, 4.0)
@@ -184,7 +184,7 @@ func stun(push := Vector3.ZERO) -> void:
 ## Something burst right by him (a flare that missed): he flinches back.
 func flinch() -> void:
 	if net_puppet:
-		Net.send("flinch")
+		Net.send_to(1, "flinch")
 		return
 	if crossing or state == State.STUNNED or _attacking > 0.0:
 		return
@@ -195,24 +195,27 @@ func flinch() -> void:
 # --- tuning ----------------------------------------------------------------
 
 func _speed() -> float:
+	# Three or four of you: he runs a little faster, and gets from one of
+	# you to the next much faster.
+	var crowd := GameState.crowd()
 	var day_bonus := 0.15 * (GameState.day - 1)
 	match state:
 		State.CHASE:
 			if _roar_t > 0.0:
 				return 0.0
-			var chase := GameState.by_difficulty(4.2, 4.8, 5.4, 6.2) + day_bonus
+			var chase := GameState.by_difficulty(4.2, 4.8, 5.4, 6.2) + day_bonus + crowd * 0.1
 			return chase * (1.25 if _lunge_t > 0.0 else 1.0)
 		State.INVESTIGATE:
-			return GameState.by_difficulty(2.8, 3.3, 3.8, 4.4) + day_bonus
+			return GameState.by_difficulty(2.8, 3.3, 3.8, 4.4) + day_bonus + crowd * 0.35
 		State.SEARCH:
-			return GameState.by_difficulty(2.6, 2.6, 2.6, 3.3) + day_bonus
+			return GameState.by_difficulty(2.6, 2.6, 2.6, 3.3) + day_bonus + crowd * 0.3
 		State.STUNNED:
 			return 0.0
-	return GameState.by_difficulty(1.8, 2.1, 2.4, 2.8) + day_bonus
+	return GameState.by_difficulty(1.8, 2.1, 2.4, 2.8) + day_bonus + crowd * 0.3
 
 
 func _vision_range() -> float:
-	var r := lerpf(15.0, 11.0, GameState.darkness())
+	var r := lerpf(15.0, 11.0, GameState.darkness()) + GameState.crowd() * 1.5
 	if player.flashlight_on:
 		r += 12.0
 	if player.crouching:
@@ -274,7 +277,7 @@ func _on_noise(pos: Vector3, loudness: float, source: String) -> void:
 		return
 	if not enabled or source == "caveman" or state == State.STUNNED or state == State.CHASE:
 		return
-	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3, 1.6)
+	var radius := BASE_HEARING * loudness * GameState.by_difficulty(0.75, 1.0, 1.3, 1.6) * (1.0 + 0.15 * GameState.crowd())
 	if global_position.distance_to(pos) > radius:
 		return
 	var island := _island()
@@ -611,7 +614,7 @@ func _choose_target() -> bool:
 		player = was
 		var score := global_position.distance_to(p.global_position) - (1000.0 if seen else 0.0)
 		if p == player:
-			score -= 3.0  # don't flip-flop between two
+			score -= 3.0  # don't flip-flop between them
 		if score < best_score:
 			best_score = score
 			best = p
@@ -924,6 +927,13 @@ func show_face() -> void:
 ## The mask is off for good.
 func drop_mask() -> void:
 	(model.find_child("mask", true, false) as Node3D).visible = false
+
+
+## The mask back on (the debug panel's rehearsal of the unmasking).
+func put_on_mask() -> void:
+	barefaced = false
+	for part: Array in [["face", false], ["skull", true], ["mask", true]]:
+		(model.find_child(part[0], true, false) as Node3D).visible = part[1]
 
 
 ## Where his head is now (the camera looks here).

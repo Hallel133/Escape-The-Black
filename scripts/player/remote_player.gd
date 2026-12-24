@@ -1,6 +1,6 @@
 class_name RemotePlayer
 extends CharacterBody3D
-## Your partner in co-op, as they are in your world: the survivor body
+## Another player in co-op, as they are in your world: the survivor body
 ## (SurvivorBody) moving where they move (their pose arrives ~20 times a
 ## second and is played back 100 ms late, smoothly in between), and what
 ## the caveman needs to hunt them (position, eyes, light, hiding place).
@@ -25,6 +25,8 @@ var climbing := false
 var _buf: Array = []  # [time, position, yaw, pitch]
 var _last_pose := {}
 var _revive: Interactable
+## Their name over their head (parties of three and four).
+var tag: Label3D
 
 
 func setup(l: Dictionary, peer: int) -> RemotePlayer:
@@ -50,6 +52,18 @@ func _ready() -> void:
 	camera.name = "Eyes"
 	camera.position = Vector3(0, Player.STAND_EYE, 0)
 	add_child(camera)
+	if GameState.party() > 2:
+		# Three or four of you: who is who, close up.
+		tag = Label3D.new()
+		tag.text = Net.name_of(peer_id, true)
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.pixel_size = 0.0022
+		tag.font_size = 44
+		tag.outline_size = 10
+		tag.modulate = Color(0.85, 0.85, 0.8, 0.75)
+		tag.position.y = 2.05
+		tag.visibility_range_end = 9.0
+		add_child(tag)
 	_revive = ReviveSpot.new()
 	_revive.partner = self
 	add_child(_revive)
@@ -68,6 +82,8 @@ func push_pose(d: Dictionary) -> void:
 	held = d.get("h", "")
 	var hid: String = d.get("hd", "")
 	hidden_in = Net.node(hid) as HideSpot if hid != "" else null
+	if tag:
+		tag.visible = hidden_in == null
 	if body:
 		body.set_held(held)
 		body.crouching = crouching
@@ -162,7 +178,7 @@ class ReviveSpot extends Interactable:
 	func get_prompt(player: Player) -> String:
 		if partner == null or not partner.downed or player.acting or player.downed:
 			return ""
-		return "Help your partner up"
+		return "Help %s up" % Net.name_of(partner.peer_id)
 
 	func interact(player: Player) -> void:
 		if partner == null or not partner.downed or player.acting or player.downed:
@@ -171,5 +187,5 @@ class ReviveSpot extends Interactable:
 		var ok: bool = await player.actions.run("pull", partner.global_position + Vector3(0, 0.4, 0))
 		player.reviving = false
 		if ok and partner.downed:
-			Net.send("revive")
-			GameState.say("You haul your partner to their feet.")
+			Net.send_to(partner.peer_id, "revive")
+			GameState.say("You haul %s to their feet." % Net.name_of(partner.peer_id))

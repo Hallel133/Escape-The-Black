@@ -174,6 +174,9 @@ func _build() -> void:
 
 	_section(box, "Caveman")
 	box.add_child(_row([_button("Summon", _summon), _button("Send away", _send_away), _button("Stun", func(): main.caveman.stun())]))
+	box.add_child(_row([_button("Watch him take off the mask", func():
+		set_open(false)
+		main.rehearse_unmask())]))
 
 	_section(box, "Fate tree")
 	_fate_pick = OptionButton.new()

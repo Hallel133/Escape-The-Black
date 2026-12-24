@@ -40,6 +40,12 @@ const BUILDS := [
 	[1.08, 0.88, 0.95, 1.06, 0.92, 1.03],
 ]
 
+## A woman's figure, on top of the build: narrower waist and shoulders,
+## wider hips, a bust, thinner arms.
+const WOMAN_BUILD := [1.06, 0.86, 0.90, 1.04, 0.90, 0.95]
+const SHOULDER_IN := 0.022
+const ARM_THIN := 0.16
+
 static var _materials := {}
 
 
@@ -52,6 +58,7 @@ static func photo() -> Texture2D:
 ## Puts `look` on the model.
 static func dress(model: Node3D, look: Dictionary) -> void:
 	var show := _visible_parts(look)
+	_find_arm(model)
 	var hat := option(look, "hat")
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
@@ -61,12 +68,14 @@ static func dress(model: Node3D, look: Dictionary) -> void:
 			continue
 		if not mi.has_meta("src"):
 			mi.set_meta("src", mi.mesh)
-		var shape := "f%d/%s" % [look["face"], hat] if _on_head(part) else ("b%d" % look["build"])
+		var shape := "f%d/%s" % [look["face"], hat] if _on_head(part) else ("b%d%s" % [look["build"], "w" if Look.woman(look) else ""])
 		if str(mi.get_meta("shape", "")) != shape:
 			mi.set_meta("shape", shape)
 			mi.mesh = _bent(mi.get_meta("src"), part, look)
 		for i in mi.mesh.get_surface_count():
 			var slot := (mi.get_meta("src") as Mesh).surface_get_material(i).resource_name.get_slice(".", 0)
+			if slot == "c_skin" and part.begins_with("eyes_"):
+				slot = "c_lid"
 			mi.set_surface_override_material(i, paint(slot, look))
 
 
@@ -140,11 +149,47 @@ static func _bend_body(p: Vector3, b: Array) -> Vector3:
 	return Vector3(p.x * kx, p.y, p.z * (kz if p.z > 0.0 else 1.0 + (kz - 1.0) * 0.3))
 
 
+## The bust: two soft bumps on the front of the chest.
+static func _bust(p: Vector3) -> Vector3:
+	var front := smoothstep(0.02, 0.07, p.z)
+	var x := (absf(p.x) - 0.072) / 0.062
+	var y := (p.y - 1.255) / 0.068
+	p.z += front * 0.042 * exp(-x * x - y * y)
+	return p
+
+
+## Where the arm runs in the rest pose (left; the right one is its mirror):
+## shoulder, elbow, wrist.
+static var _arm_line: Array[Vector3] = []
+
+
+static func _find_arm(model: Node3D) -> void:
+	var sk := model.find_children("*", "Skeleton3D", true, false)
+	if _arm_line.is_empty() and not sk.is_empty():
+		for b: String in ["upperarm.L", "forearm.L", "hand.L"]:
+			_arm_line.append((sk[0] as Skeleton3D).get_bone_global_rest((sk[0] as Skeleton3D).find_bone(b)).origin)
+
+
+## A point on an arm: slimmer round its middle and a little closer in.
+static func _slim_arm(p: Vector3) -> Vector3:
+	var side := signf(p.x)
+	var q := Vector3(absf(p.x), p.y, p.z)
+	var a := Geometry3D.get_closest_point_to_segment(q, _arm_line[0], _arm_line[1])
+	var b := Geometry3D.get_closest_point_to_segment(q, _arm_line[1], _arm_line[2])
+	q = q.lerp(a if q.distance_squared_to(a) < q.distance_squared_to(b) else b, ARM_THIN)
+	return Vector3((q.x - SHOULDER_IN) * side, q.y, q.z)
+
+
 ## A copy of a piece's mesh in this look's shape, flat shaded.
 static func _bent(src: Mesh, part: String, look: Dictionary) -> ArrayMesh:
 	var head := _on_head(part)
 	var s: Array = SHAPES[int(look["face"])]
-	var b: Array = BUILDS[int(look["build"])]
+	var b: Array = BUILDS[int(look["build"])].duplicate()
+	var woman := Look.woman(look)
+	if woman:
+		for k in b.size():
+			b[k] *= WOMAN_BUILD[k]
+	var hand_held := part == "torch"
 	var lamp_out := part == "hat_headlamp" and option(look, "hair") == "curly"
 	var out := ArrayMesh.new()
 	for i in src.get_surface_count():
@@ -160,13 +205,21 @@ static func _bent(src: Mesh, part: String, look: Dictionary) -> ArrayMesh:
 					v[k] += o.normalized() * 0.024
 				v[k] = bend_face(v[k], s, part == "head")
 			elif part != "photo_head":
-				# Only the trunk changes; arms and legs hang from it.
+				# Only the trunk changes (a woman's arms too); the rest
+				# hangs from it.
 				var trunk := 0.0
+				var arm := 0.0
 				for w in per:
-					if bones[k * per + w] < 3:
+					var bone := bones[k * per + w]
+					if bone < 3:
 						trunk += weights[k * per + w]
+					elif bone >= 5 and bone <= 10:
+						arm += weights[k * per + w]
+				var from := v[k]
 				if trunk > 0.0:
-					v[k] = v[k].lerp(_bend_body(v[k], b), trunk)
+					v[k] = from.lerp(_bend_body(_bust(from) if woman else from, b), trunk)
+				if woman and arm > 0.0 and not hand_held and _arm_line.size() == 3:
+					v[k] += (_slim_arm(from) - from) * arm
 		arrays[Mesh.ARRAY_VERTEX] = v
 		arrays[Mesh.ARRAY_NORMAL] = _flat_normals(v, arrays[Mesh.ARRAY_INDEX])
 		arrays[Mesh.ARRAY_TANGENT] = null
@@ -203,7 +256,12 @@ static func paint(slot: String, look: Dictionary, face_photo: Texture2D = null) 
 		"c_skin":
 			return _mat(skin, 0.7)
 		"c_lip":
+			if Look.woman(look):
+				return _mat(skin.lerp(Color("a3262e"), 0.62), 0.45)
 			return _mat(skin.lerp(Color("8f3f38"), 0.42).darkened(0.08), 0.6)
+		"c_lid":
+			# The eyelids; a woman's are lined and shaded.
+			return _mat(skin.lerp(Color("2a1518"), 0.72) if Look.woman(look) else skin, 0.7)
 		"c_mouth":
 			return _mat(Color("1d0a09"), 0.8)
 		"c_hair":

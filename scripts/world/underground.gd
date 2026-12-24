@@ -541,14 +541,18 @@ func go_down(player: Player, name: String, top_path: Array[Vector3], yaw: float)
 	_used(name)
 	Sfx.play_3d("step", top_path[0], 0.0, 0.8)
 	player.climb(top_path, yaw)
+	var id := player.climb_id()
 	if hud:
 		await hud.fade(1.0, 0.9)
 	await _climbed(player)
+	if player.climb_id() != id or player.helpless or player.downed:
+		return  # caught on the ladder
 	var s: Dictionary = shafts[name]
 	player.teleport_to(s.high)
 	if hud:
 		hud.fade(0.0, 0.8)
-	await player.climb([s.foot] as Array[Vector3], s.yaw)
+	if not await player.climb([s.foot] as Array[Vector3], s.yaw, s.foot):
+		return
 	GameState.say("You climb down into the dark. Water drips somewhere. It stinks of rot.")
 
 
@@ -560,9 +564,12 @@ func go_up(player: Player, name: String, out_path: Array[Vector3], yaw: float) -
 	var s: Dictionary = shafts[name]
 	_used(name)
 	player.climb([s.high] as Array[Vector3], s.yaw)
+	var id := player.climb_id()
 	if hud:
 		await hud.fade(1.0, 1.4)
 	await _climbed(player)
+	if player.climb_id() != id or player.helpless or player.downed:
+		return  # caught on the ladder
 	player.teleport_to(out_path[0])
 	if hud:
 		hud.fade(0.0, 0.8)
@@ -570,7 +577,7 @@ func go_up(player: Player, name: String, out_path: Array[Vector3], yaw: float) -
 	for i in range(1, out_path.size()):
 		rest.append(out_path[i])
 	if not rest.is_empty():
-		await player.climb(rest, yaw)
+		await player.climb(rest, yaw, rest[-1])
 
 
 func _climbed(player: Player) -> void:
