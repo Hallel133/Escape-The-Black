@@ -80,6 +80,14 @@ class Shots extends Node:
 			m._go_down(false)
 		await get_tree().create_timer(3.5).timeout
 		if role == "client":
+			# From far off: the mark that leads there.
+			var far: Vector3 = m.partner.global_position + Vector3(9, 0.05, 14)
+			far.y = m.island.height_at(far.x, far.z) + 0.1
+			m.player.teleport_to(far)
+			var df: Vector3 = m.partner.global_position - far
+			m.player.set_look(atan2(-df.x, -df.z) + 0.2, 0.0)
+			await get_tree().create_timer(1.0).timeout
+			await save("04_client_sees_the_mark")
 			var p: Vector3 = m.partner.global_position
 			m.player.teleport_to(p + Vector3(1.8, 0.05, 1.2))
 			var dd: Vector3 = p - m.player.global_position
