@@ -196,7 +196,7 @@ func _build_camper() -> void:
 	side.offset_left = -390
 	side.offset_right = -50
 	side.offset_top = 215
-	side.offset_bottom = -28
+	PageBadge.avoid(side, 28)
 	side.add_theme_constant_override("separation", 6)
 	add_child(side)
 	_camper = CamperView.new(Look.mine())
@@ -232,6 +232,8 @@ func _build_lobby() -> void:
 		side.offset_right = 292 if left else -12
 		side.offset_top = 230
 		side.offset_bottom = -16
+		if not left:
+			PageBadge.avoid(side, 16)
 		side.add_theme_constant_override("separation", 0)
 		side.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_lobby.add_child(side)

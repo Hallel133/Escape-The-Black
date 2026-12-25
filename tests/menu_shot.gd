@@ -1,11 +1,13 @@
 extends Node
 ## Saves a picture of the main menu (needs a display / xvfb).
-##   godot --path . res://tests/menu_shot.tscn -- <out.png> [help | lobby | nightmare | dress:<tab>[:man|:woman]]
+##   godot --path . res://tests/menu_shot.tscn -- <out.png> [badge] [help | lobby | nightmare | dress:<tab>[:man|:woman]]
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var out: String = args[0] if args.size() > 0 else "user://menu.png"
+	if args.has("badge"):
+		PageBadge.pretend = 64.0  # the web page's, over the corner
 	var menu: Node = load("res://scenes/menu.tscn").instantiate()
 	add_child(menu)
 	if args.has("help"):
