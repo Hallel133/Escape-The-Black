@@ -1,4 +1,4 @@
-# Escape The Black — web version (v1.5)
+# Escape The Black — web version (v1.5.1)
 
 This branch holds only the exported web build of the game (Godot 4.4).
 The game's source is on the other branches.
